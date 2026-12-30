@@ -7,6 +7,9 @@
 // custom settings, run `zed: open default settings` from the
 // command palette (cmd-shift-p / ctrl-shift-p)
 {
+  "terminal": {
+    "font_family": "Zen Old Mincho"
+  },
   "project_panel": {
     "dock": "left"
   },
@@ -34,16 +37,19 @@
   "agent": {
     "dock": "right",
     "default_model": {
-      "provider": "copilot_chat",
-      "model": "gpt-4.1"
+      "effort": "medium",
+      "enable_thinking": true,
+      "provider": "zed.dev",
+      "model": "gpt-6-luna"
     },
     "model_parameters": []
   },
   "vim_mode": true,
   "icon_theme": "Zed (Default)",
   "ui_font_size": 16,
-  "buffer_font_family": "Monocraft",
+  // "buffer_font_family": "Monocraft",
+  "buffer_font_family": "AnonymicePro Nerd Font",
   "buffer_font_fallbacks": ["Zen Old Mincho"],
   "buffer_font_size": 16,
-  "theme": "Tokyo Night"
+  "theme": "GitHub Dark Default"
 }
