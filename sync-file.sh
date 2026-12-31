@@ -33,6 +33,15 @@ else
   printf 'Skipping missing starship.toml\n'
 fi
 
-if [[ -f zed/settings.json ]]; then
-  sed -i -E 's/("api-key"[[:space:]]*:[[:space:]]*)"[^"]*"/\1"API_KEY"/' zed/settings.json
+redact() {
+  local file
+  for file in "$@"; do
+    [[ -f $file ]] || continue
+    sed -i -E 's/("[^"]*(api[-_]?key|token|secret|password|authorization)"[[:space:]]*:[[:space:]]*)"[^"]*"/\1"REDACTED"/gI' "$file"
+  done
+}
+redact zed/*.json
+if [[ -f bspwm/bin/Weather ]]; then
+  sed -i -E 's/^(KEY=)"[^"]*"/\1"REDACTED"/' bspwm/bin/Weather
 fi
+./check-secrets.sh

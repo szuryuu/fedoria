@@ -37,7 +37,15 @@ Run the sync script from the repository root to copy the tracked configuration f
 ./sync-file.sh
 ```
 
-The script deliberately excludes MPD runtime files (`socket`, log, database, and state) and replaces Zed's API key with `API_KEY` before changes are committed.
+The script excludes MPD runtime files (`socket`, log, database, and state), redacts credential-valued fields in the repository copies of Zed JSON and the BSPWM Weather script, then scans the repository. It does not edit files under `~/.config`.
+
+## Secret scanning
+
+Run `./check-secrets.sh` to scan tracked and untracked repository files, or `./check-secrets.sh --staged` to scan staged content. Findings report only file paths and line numbers. The pre-commit hook runs the staged scan; enable it in this clone and every new clone with:
+
+```bash
+git config core.hooksPath .githooks
+```
 
 ## Project Structure
 
