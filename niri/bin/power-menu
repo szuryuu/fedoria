@@ -1,0 +1,8 @@
+#!/bin/sh
+case "$(printf 'Lock\nLogout\nSuspend\nReboot\nPoweroff\n' | fuzzel --dmenu)" in
+    Lock)     niri msg action switch-layout 0; swaylock -f ;;
+    Logout)   niri msg action quit ;;
+    Suspend)  niri msg action switch-layout 0; swaylock -f && systemctl suspend ;;
+    Reboot)   systemctl reboot ;;
+    Poweroff) systemctl poweroff ;;
+esac

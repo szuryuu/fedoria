@@ -5,7 +5,7 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 
 configs=(
   bspwm cava clipcat dunst fastfetch gtk-3.0 gtk-4.0 kitty matugen
-  mpd mpv nvim qt6ct spicetify zed
+  mpd mpv niri nvim qt6ct spicetify zed
 )
 
 for config in "${configs[@]}"; do

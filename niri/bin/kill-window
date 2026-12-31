@@ -1,0 +1,16 @@
+#!/bin/sh
+# kill-window focused | pick
+case "$1" in
+    focused) win=$(niri msg --json focused-window) ;;
+    pick)    win=$(niri msg --json pick-window) ;;
+    *) exit 2 ;;
+esac
+pid=$(printf '%s' "$win" | jq -r '.pid // empty')
+[ -n "$pid" ] && [ "$pid" -gt 1 ] || exit 1
+# Window X11 bisa memakai PID xwayland-satellite. Kill -9 di sana menutup SEMUA app X11.
+case "$(cat "/proc/$pid/comm" 2>/dev/null)" in
+    xwayland-satell*|Xwayland|niri|"")
+        id=$(printf '%s' "$win" | jq -r '.id')
+        exec niri msg action close-window --id "$id" ;;
+esac
+kill -9 "$pid"

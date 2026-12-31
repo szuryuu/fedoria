@@ -1,0 +1,201 @@
+input {
+    keyboard {
+        xkb {
+            layout "us,us"
+            variant ",dvorak"
+        }
+    }
+    touchpad {
+        tap
+        natural-scroll
+        accel-speed 0.0
+        accel-profile "flat"
+    }
+    mouse {
+        accel-speed 0.0
+        accel-profile "flat"
+    }
+    focus-follows-mouse
+}
+
+layout {
+    gaps 8
+    focus-ring {
+        width 2
+    }
+    border {
+        off
+    }
+    default-column-width { proportion 0.5; }
+    preset-column-widths {
+        proportion 0.33333
+        proportion 0.5
+        proportion 0.66667
+    }
+}
+
+prefer-no-csd
+screenshot-path "~/Pictures/Screenshots/%Y-%m-%d_%H-%M-%S.png"
+
+spawn-at-startup "dunst"
+spawn-at-startup "lxpolkit"
+spawn-at-startup "mpd"
+spawn-at-startup "wl-paste" "--type" "text" "--watch" "cliphist" "store"
+spawn-at-startup "wl-paste" "--type" "image" "--watch" "cliphist" "store"
+
+window-rule {
+    match app-id="^FloaTerm$"
+    open-floating true
+}
+
+binds {
+    // Alt+Tab dan Super+Tab sengaja tidak ditulis: niri punya window switcher bawaan di situ.
+
+    // Aplikasi
+    Alt+F1 { show-hotkey-overlay; }
+    Super+Return { spawn "kitty"; }
+    Super+Shift+Return { spawn "kitty"; }
+    Super+Alt+Return { spawn "kitty" "--class=FloaTerm"; }
+    Super+Space repeat=false { spawn "fuzzel"; }
+    Super+B { spawn-sh r#"exec ${BROWSER:-firefox}"#; }
+    Super+E { spawn-sh r#"exec ${FILEMANAGER:-thunar}"#; }
+    Super+F { spawn "kitty" "-e" "nvim"; }
+    Super+Y { spawn "kitty" "--class=FloaTerm" "-e" "yazi"; }
+    Super+M { spawn "kitty" "--class=FloaTerm" "-e" "ncmpcpp"; }
+    Super+P { spawn "pavucontrol"; }
+    Super+T { spawn "firefox" "-new-tab" "https://web.telegram.org/"; }
+    Super+W { spawn "firefox" "-new-tab" "https://web.whatsapp.com/"; }
+    Super+V { spawn-sh r#"cliphist list | fuzzel --dmenu | cliphist decode | wl-copy"#; }
+    Super+Alt+C { spawn-sh r#"cliphist list | fuzzel --dmenu | cliphist decode | wl-copy"#; }
+    Super+Alt+N { spawn "kitty" "--class=FloaTerm" "-e" "nmtui"; }
+    Super+Alt+B { spawn "kitty" "--class=FloaTerm" "-e" "bluetoothctl"; }
+    Super+Alt+K { switch-layout "next"; }
+
+    // Screenshot
+    Super+Shift+S { spawn-sh r#"grim -g "$(slurp)" - | wl-copy -t image/png"#; }
+    Super+Alt+S { screenshot; }
+
+    // Sesi dan power
+    Super+Alt+P { spawn-sh "~/.config/niri/bin/power-menu"; }
+    Ctrl+Super+Alt+P repeat=false { spawn "systemctl" "poweroff"; }
+    Ctrl+Super+Alt+R repeat=false { spawn "systemctl" "reboot"; }
+    Ctrl+Super+Alt+Q { quit; }
+    Ctrl+Alt+Delete { quit; }
+    Ctrl+Super+Alt+L { spawn-sh "niri msg action switch-layout 0; swaylock -f"; }
+    Super+Ctrl+L { spawn-sh "niri msg action switch-layout 0; swaylock -f"; }
+    Super+Escape { spawn "niri" "msg" "action" "load-config-file"; }
+    Super+Shift+R { spawn "niri" "msg" "action" "load-config-file"; }
+    Ctrl+Super+Alt+S { spawn "niri" "msg" "action" "load-config-file"; }
+
+    // Tutup dan kill window
+    Super+Q repeat=false { close-window; }
+    Super+X repeat=false { close-window; }
+    Super+Shift+Q repeat=false { close-window; }
+    Super+Shift+X repeat=false { spawn-sh "~/.config/niri/bin/kill-window focused"; }
+    Super+Ctrl+Shift+Q repeat=false { spawn-sh "~/.config/niri/bin/kill-window focused"; }
+    Ctrl+Super+Alt+K repeat=false { spawn-sh "~/.config/niri/bin/kill-window pick"; }
+
+    // Mode window
+    Alt+T { move-window-to-tiling; }
+    Alt+A { move-window-to-floating; }
+    Alt+F { fullscreen-window; }
+    Super+Shift+F { fullscreen-window; }
+    Super+Shift+Space { toggle-window-floating; }
+
+    // Fokus
+    Super+H { focus-column-left; }
+    Super+J { focus-window-down; }
+    Super+K { focus-window-up; }
+    Super+L { focus-column-right; }
+    Super+Alt+Left { focus-column-left; }
+    Super+Alt+Down { focus-window-down; }
+    Super+Alt+Up { focus-window-up; }
+    Super+Alt+Right { focus-column-right; }
+
+    // Pindah posisi
+    Super+Shift+H { move-column-left; }
+    Super+Shift+J { move-window-down; }
+    Super+Shift+K { move-window-up; }
+    Super+Shift+L { move-column-right; }
+    Ctrl+Alt+Left { move-column-left; }
+    Ctrl+Alt+Down { move-window-down; }
+    Ctrl+Alt+Up { move-window-up; }
+    Ctrl+Alt+Right { move-column-right; }
+
+    // Workspace
+    Super+Left { focus-workspace-up; }
+    Super+Right { focus-workspace-down; }
+    Super+WheelScrollUp cooldown-ms=150 { focus-workspace-up; }
+    Super+WheelScrollDown cooldown-ms=150 { focus-workspace-down; }
+    Super+Ctrl+Left { move-window-to-workspace-up; }
+    Super+Ctrl+Right { move-window-to-workspace-down; }
+    Super+1 { focus-workspace 1; }
+    Super+2 { focus-workspace 2; }
+    Super+3 { focus-workspace 3; }
+    Super+4 { focus-workspace 4; }
+    Super+5 { focus-workspace 5; }
+    Super+6 { focus-workspace 6; }
+    Super+7 { focus-workspace 7; }
+    Super+8 { focus-workspace 8; }
+    Super+9 { focus-workspace 9; }
+    Super+0 { focus-workspace 10; }
+    // focus=false: di bspwm fokus tidak ikut pindah
+    Super+Ctrl+1 { move-window-to-workspace 1 focus=false; }
+    Super+Ctrl+2 { move-window-to-workspace 2 focus=false; }
+    Super+Ctrl+3 { move-window-to-workspace 3 focus=false; }
+    Super+Ctrl+4 { move-window-to-workspace 4 focus=false; }
+    Super+Ctrl+5 { move-window-to-workspace 5 focus=false; }
+    Super+Ctrl+6 { move-window-to-workspace 6 focus=false; }
+    Super+Ctrl+7 { move-window-to-workspace 7 focus=false; }
+    Super+Ctrl+8 { move-window-to-workspace 8 focus=false; }
+    Super+Ctrl+9 { move-window-to-workspace 9 focus=false; }
+    Super+Ctrl+0 { move-window-to-workspace 10 focus=false; }
+    Super+Shift+1 { move-window-to-workspace 1 focus=false; }
+    Super+Shift+2 { move-window-to-workspace 2 focus=false; }
+    Super+Shift+3 { move-window-to-workspace 3 focus=false; }
+    Super+Shift+4 { move-window-to-workspace 4 focus=false; }
+    Super+Shift+5 { move-window-to-workspace 5 focus=false; }
+    Super+Shift+6 { move-window-to-workspace 6 focus=false; }
+    Super+Shift+7 { move-window-to-workspace 7 focus=false; }
+    Super+Shift+8 { move-window-to-workspace 8 focus=false; }
+    Super+Shift+9 { move-window-to-workspace 9 focus=false; }
+    Super+Shift+0 { move-window-to-workspace 10 focus=false; }
+
+    // Ukuran. Versi dengan Shift ada karena "plus" di sxhkd ditekan bersama Shift
+    Super+Alt+Equal { set-column-width "+5%"; }
+    Super+Alt+Shift+Equal { set-column-width "+5%"; }
+    Super+Alt+Minus { set-column-width "-5%"; }
+    Super+Ctrl+Equal { spawn-sh "niri msg action set-window-width -- +100; niri msg action set-window-height -- +50"; }
+    Super+Ctrl+Shift+Equal { spawn-sh "niri msg action set-window-width -- +100; niri msg action set-window-height -- +50"; }
+    Super+Ctrl+Minus { spawn-sh "niri msg action set-window-width -- -100; niri msg action set-window-height -- -50"; }
+    Super+Ctrl+Shift+H { set-column-width "-5%"; }
+    Super+Ctrl+Shift+L { set-column-width "+5%"; }
+    Super+Ctrl+Shift+K { set-window-height "-5%"; }
+    Super+Ctrl+Shift+J { set-window-height "+5%"; }
+
+    // Geser floating window
+    Super+Shift+Left { spawn-sh "niri msg action move-floating-window -x -20"; }
+    Super+Shift+Right { spawn-sh "niri msg action move-floating-window -x +20"; }
+    Super+Shift+Up { spawn-sh "niri msg action move-floating-window -y -20"; }
+    Super+Shift+Down { spawn-sh "niri msg action move-floating-window -y +20"; }
+
+    // Khas niri
+    Super+O repeat=false { toggle-overview; }
+    Super+Shift+C { center-column; }
+    Super+Ctrl+F { maximize-column; }
+    Super+Ctrl+B { switch-preset-column-width; }
+    Super+Comma { consume-window-into-column; }
+    Super+Ctrl+Comma { expel-window-from-column; }
+
+    // Media
+    XF86AudioRaiseVolume allow-when-locked=true { spawn-sh r#"wpctl set-mute @DEFAULT_AUDIO_SINK@ 0; wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"#; }
+    XF86AudioLowerVolume allow-when-locked=true { spawn-sh r#"wpctl set-mute @DEFAULT_AUDIO_SINK@ 0; wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"#; }
+    XF86AudioMute allow-when-locked=true { spawn-sh r#"wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"#; }
+    XF86AudioMicMute allow-when-locked=true { spawn-sh r#"wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"#; }
+    XF86AudioNext allow-when-locked=true { spawn-sh "~/.config/bspwm/bin/MediaControl --next"; }
+    XF86AudioPrev allow-when-locked=true { spawn-sh "~/.config/bspwm/bin/MediaControl --previous"; }
+    XF86AudioPlay allow-when-locked=true { spawn-sh "~/.config/bspwm/bin/MediaControl --toggle"; }
+    XF86AudioStop allow-when-locked=true { spawn-sh "~/.config/bspwm/bin/MediaControl --stop"; }
+    XF86MonBrightnessUp allow-when-locked=true { spawn "brightnessctl" "set" "5%+"; }
+    XF86MonBrightnessDown allow-when-locked=true { spawn "brightnessctl" "-n1" "set" "5%-"; }
+}
