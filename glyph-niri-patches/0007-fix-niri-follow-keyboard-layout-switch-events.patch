@@ -1,0 +1,27 @@
+From eead16817681432a5e7b2392100e83b90c279c51 Mon Sep 17 00:00:00 2001
+From: szuryuu <ilhamdzaky2007@gmail.com>
+Date: Thu, 31 Dec 2026 08:32:15 +0700
+Subject: [PATCH 7/9] fix(niri): follow keyboard layout switch events
+
+---
+ config/quickshell/glyph/services/Niri.qml | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/config/quickshell/glyph/services/Niri.qml b/config/quickshell/glyph/services/Niri.qml
+index 4e16772..3bf1dac 100644
+--- a/config/quickshell/glyph/services/Niri.qml
++++ b/config/quickshell/glyph/services/Niri.qml
+@@ -64,6 +64,10 @@ Singleton {
+         }
+         if (event.KeyboardLayoutsChanged) {
+             keyboardLayoutIndex = event.KeyboardLayoutsChanged.keyboard_layouts.current_idx;
++            return;
++        }
++        if (event.KeyboardLayoutSwitched) {
++            keyboardLayoutIndex = event.KeyboardLayoutSwitched.idx;
+         }
+     }
+ 
+-- 
+2.98.0
+

@@ -1,0 +1,134 @@
+From 22ca7ef235b0c22b193ff006680ca025b047ef8e Mon Sep 17 00:00:00 2001
+From: szuryuu <ilhamdzaky2007@gmail.com>
+Date: Thu, 31 Dec 2026 07:57:48 +0700
+Subject: [PATCH 2/9] niri: expose Glyph actions over IPC
+
+---
+ .../quickshell/glyph/services/Backlight.qml   |  8 ++-
+ config/quickshell/glyph/shell.qml             | 72 ++++---------------
+ 2 files changed, 20 insertions(+), 60 deletions(-)
+
+diff --git a/config/quickshell/glyph/services/Backlight.qml b/config/quickshell/glyph/services/Backlight.qml
+index 59b2d2e..b177b70 100644
+--- a/config/quickshell/glyph/services/Backlight.qml
++++ b/config/quickshell/glyph/services/Backlight.qml
+@@ -1,7 +1,6 @@
+ pragma Singleton
+ 
+ import Quickshell
+-import Quickshell.Hyprland
+ import Quickshell.Io
+ import QtQuick
+ 
+@@ -38,8 +37,11 @@ Singleton {
+         moved();
+     }
+     Timer { id: sync; interval: 300; onTriggered: root.read() }
+-    GlobalShortcut { appid: "shell"; name: "briUp"; description: "brightness +"; onPressed: root.step(1) }
+-    GlobalShortcut { appid: "shell"; name: "briDown"; description: "brightness -"; onPressed: root.step(-1) }
++    IpcHandler {
++        target: "glyphBacklight"
++        function briUp() { root.step(1); }
++        function briDown() { root.step(-1); }
++    }
+ 
+     FileView { id: cur; path: root.dev ? root.dev + "/brightness" : ""; blockAllReads: true; printErrors: false }
+     FileView { id: max; path: root.dev ? root.dev + "/max_brightness" : ""; blockLoading: true; printErrors: false }
+diff --git a/config/quickshell/glyph/shell.qml b/config/quickshell/glyph/shell.qml
+index ae99146..976b167 100644
+--- a/config/quickshell/glyph/shell.qml
++++ b/config/quickshell/glyph/shell.qml
+@@ -1,6 +1,6 @@
+ import QtQuick
+ import Quickshell
+-import Quickshell.Hyprland
++import Quickshell.Io
+ import "bar"
+ import "buds"
+ import "cal"
+@@ -20,7 +20,6 @@ import "wall"
+ 
+ // glyph: rice in the spirit of nothing os. Home on the wallpaper, bar, launcher, quick settings,
+ // Glyph strips at the edges instead of OSD, notification island, power menu, settings, deck (top dashboard), clipboard, charms (emoji and symbols), screenshots, vpn, wallpapers. Lock -- a separate process (lock.qml).
+-// Switches from demonshot via `rice switch` / the Rice app -- hypr keybinds are shared (shell:*), each shell takes its own
+ ShellRoot {
+     id: shell
+ 
+@@ -56,60 +55,19 @@ ShellRoot {
+         }
+     }
+ 
+-    // hypr like demonshot: its Rules (settings/Rules.qml, the same ~/.config/demonshot/rules.json) sets the monitor, input,
+-    // motion, night light and hypridle; on top Theme.apply -- its own border colors, rounding and kitty. We call it on theme change too
+-    Component.onCompleted: {
+-        hypr();
+-        Rules.night();
+-        Rules.idle();
++    // Keybindings remain outside Glyph; call these methods over Quickshell IPC when authorized.
++    IpcHandler {
++        target: "glyph"
++        function toggleLauncher() { launcher.toggle(); }
++        function toggleDeck() { deck.toggle(); }
++        function toggleQuick() { quick.toggle(); }
++        function toggleSettings() { prefs.toggle(); }
++        function togglePower() { power.visible ? power.close() : power.open(); }
++        function openShot() { shot.open(); }
++        function toggleVpn() { vpn.toggle(); }
++        function toggleClipboard() { clip.toggle(); }
++        function toggleCharms() { charms.toggle(); }
++        function toggleWalls() { walls.toggle(); }
++        function toggleGame() { Rules.store.game = !Rules.store.game; }
+     }
+-    // what lives in the hypr config. It re-reads it itself: save any hypr file (the links are live -- both git pull and branch
+-    // switch), hyprctl reload -- and it returns the variables.lua defaults: demonshot borders, monitor, input, animations. We apply
+-    // ours again. hyprctl eval does not send configreloaded -- no loop. Night light and hypridle -- their own processes, reload does not touch them
+-    function hypr() {
+-        Rules.monitor();
+-        Rules.input();
+-        Rules.motion();
+-        Theme.apply(true); // true: the reload dropped blur from the windows already on screen
+-    }
+-    Connections {
+-        target: Hyprland
+-        function onRawEvent(e) { if (e.name === "configreloaded") shell.hypr(); }
+-    }
+-    Connections {
+-        target: Theme
+-        function onColorsChanged() { Qt.callLater(Theme.apply); }
+-    }
+-    Connections {
+-        target: Theme.state
+-        function onRoundingChanged() { Theme.apply(); }
+-    }
+-    // ultra mode enables/disables blur and shadows on top of the settings -- repaint windows (refresh rate and motion are set by Rules.setMode itself).
+-    // Game -- the same plus animations
+-    Connections {
+-        target: Rules.store
+-        function onUltraChanged() { Theme.apply(); }
+-        function onGameChanged() { Rules.motion(); Theme.apply(); }
+-    }
+-
+-    // tap Super -- launcher. Super+<key> swallows and decides when to open, hyprland/keybinds.lua (key polling):
+-    // the global only gives pressed, without released, so the release is handled on the hypr side
+-    Shortcut {
+-        name: "launcher"
+-        description: "launcher (tap Super)"
+-        onPressed: launcher.toggle()
+-    }
+-    Shortcut { name: "deck"; description: "top dashboard"; onPressed: deck.toggle() }
+-    Shortcut { name: "quick"; description: "quick settings"; onPressed: quick.toggle() }
+-    Shortcut { name: "ward"; description: "quick settings"; onPressed: quick.toggle() } // Super+N in demonshot -- same toggles
+-    Shortcut { name: "settings"; description: "settings"; onPressed: prefs.toggle() }
+-    Shortcut { name: "power"; description: "power menu"; onPressed: power.visible ? power.close() : power.open() }
+-    Shortcut { name: "shot"; description: "screenshot"; onPressed: shot.open() }
+-    Shortcut { name: "pact"; description: "vpn: clash verge"; onPressed: vpn.toggle() }
+-    Shortcut { name: "clip"; description: "clipboard"; onPressed: clip.toggle() }
+-    Shortcut { name: "charms"; description: "emoji, kaomoji, symbols"; onPressed: charms.toggle() }
+-    Shortcut { name: "wall"; description: "wallpapers"; onPressed: walls.toggle() }
+-    Shortcut { name: "game"; description: "game mode"; onPressed: Rules.store.game = !Rules.store.game }
+-
+-    component Shortcut: GlobalShortcut { appid: "shell" }
+ }
+-- 
+2.98.0
+

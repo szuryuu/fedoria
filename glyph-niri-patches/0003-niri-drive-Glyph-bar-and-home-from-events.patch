@@ -1,0 +1,174 @@
+From 5ce329e938950bc537cb431b5f19fa5bceda36f6 Mon Sep 17 00:00:00 2001
+From: szuryuu <ilhamdzaky2007@gmail.com>
+Date: Thu, 31 Dec 2026 08:00:26 +0700
+Subject: [PATCH 3/9] niri: drive Glyph bar and home from events
+
+---
+ config/quickshell/glyph/bar/Bar.qml       | 17 +++++-----
+ config/quickshell/glyph/home/Back.qml     |  5 +--
+ config/quickshell/glyph/home/Home.qml     |  4 +--
+ config/quickshell/glyph/services/Niri.qml | 38 +++++++++++++++++++++++
+ 4 files changed, 52 insertions(+), 12 deletions(-)
+ create mode 100644 config/quickshell/glyph/services/Niri.qml
+
+diff --git a/config/quickshell/glyph/bar/Bar.qml b/config/quickshell/glyph/bar/Bar.qml
+index 0aad87a..3c55cc4 100644
+--- a/config/quickshell/glyph/bar/Bar.qml
++++ b/config/quickshell/glyph/bar/Bar.qml
+@@ -1,13 +1,13 @@
+ import QtQuick
+ import Quickshell
+ import Quickshell.Bluetooth
+-import Quickshell.Hyprland
+ import Quickshell.Networking
+ import Quickshell.Services.UPower
+ import Quickshell.Wayland
+ import qs
+ import qs.components
+ import qs.settings
++import qs.services
+ 
+ // bar: a vertical pill at the left edge. At the top the mark (ring of 16 dots) -- launcher, the center turns red while recording or the microphone is on.
+ // Workspaces as dots, window title stacked, Doto clock in the center, tray at the bottom -- a click opens quick settings.
+@@ -25,15 +25,16 @@ PanelWindow {
+     color: "transparent"
+     WlrLayershell.namespace: "glyph-bar"
+ 
+-    readonly property int active: Hyprland.focusedWorkspace?.id ?? 0
++    readonly property var workspaces: Niri.workspaces.filter(w => w.output === screen?.name)
++    readonly property var currentWorkspace: Niri.workspaceForOutput(screen?.name ?? "")
++    readonly property int active: currentWorkspace?.idx ?? 1
+     // six dots, more -- if occupied or a distant one is open
+-    readonly property int count: Math.min(10, Math.max(6, active, ...Hyprland.workspaces.values.filter(w => w.toplevels.values.length).map(w => w.id)))
++    readonly property int count: Math.min(10, Math.max(6, active, ...workspaces.map(w => w.idx)))
+     readonly property var top: ToplevelManager.activeToplevel
+     readonly property var bat: UPower.displayDevice
+     readonly property var wifi: Networking.devices.values.find(d => d.type === DeviceType.Wifi) ?? null
+ 
+-    // hyprland 0.56 with lua: dispatch accepts a lua expression
+-    function go(ws) { Hyprland.dispatch(`hl.dsp.focus({ workspace = "${ws}" })`); }
++    function go(ws) { Quickshell.execDetached(["niri", "msg", "action", "focus-workspace", String(ws)]); }
+ 
+     SystemClock { id: clock; precision: SystemClock.Minutes }
+ 
+@@ -48,7 +49,7 @@ PanelWindow {
+             color: Theme.materialColor(this, "menuSurface")
+             border { width: 1; color: Theme.materialColor(this, "s2") }
+ 
+-            WheelHandler { onWheel: e => root.go(e.angleDelta.y > 0 ? "-1" : "+1") }
++            WheelHandler { onWheel: e => root.go(Math.max(1, root.active + (e.angleDelta.y > 0 ? -1 : 1))) }
+ 
+             // mark: ring of dots, center -- red while something is recording
+             Item {
+@@ -81,7 +82,7 @@ PanelWindow {
+                     Rectangle {
+                         required property int index
+                         readonly property int n: index + 1
+-                        readonly property bool occ: (Hyprland.workspaces.values.find(w => w.id === n)?.toplevels.values.length ?? 0) > 0
++                        readonly property bool occ: root.workspaces.find(w => w.idx === n)?.active_window_id != null
+                         readonly property bool on: root.active === n
+                         width: 8
+                         height: on ? 28 : 8
+@@ -109,7 +110,7 @@ PanelWindow {
+                     width: parent.height
+                     rotation: 90
+                     elide: Text.ElideRight
+-                    visible: (Hyprland.focusedWorkspace?.toplevels.values.length ?? 0) > 0
++                    visible: root.currentWorkspace?.active_window_id != null
+                     text: root.top ? `${root.top.appId.split(".").pop()} · ${root.top.title}` : ""
+                     px: 11
+                 }
+diff --git a/config/quickshell/glyph/home/Back.qml b/config/quickshell/glyph/home/Back.qml
+index 4c47378..f2fbec2 100644
+--- a/config/quickshell/glyph/home/Back.qml
++++ b/config/quickshell/glyph/home/Back.qml
+@@ -1,9 +1,9 @@
+ import QtQuick
+ import Quickshell
+-import Quickshell.Hyprland
+ import Quickshell.Wayland
+ import qs
+ import qs.components
++import qs.services
+ 
+ // home backdrop, a separate window on the background layer: dot grid, halftone orb, wallpaper. The home itself (clock, bento) -- on a layer
+ // above, transparent: it redraws often (colon, rings, spinning cover), while the wallpaper is a fullscreen shader,
+@@ -18,7 +18,8 @@ PanelWindow {
+     WlrLayershell.layer: WlrLayer.Background
+     WlrLayershell.namespace: "glyph-back"
+ 
+-    readonly property bool home: (Hyprland.focusedWorkspace?.toplevels.values.length ?? 0) === 0
++    readonly property var workspace: Niri.workspaceForOutput(screen?.name ?? "")
++    readonly property bool home: Niri.ready && workspace?.active_window_id == null
+     property real phase: 0
+     Timer { running: root.home && orb.visible; interval: 100; repeat: true; onTriggered: root.phase += 0.1 }
+ 
+diff --git a/config/quickshell/glyph/home/Home.qml b/config/quickshell/glyph/home/Home.qml
+index d9b5e97..2a6d49f 100644
+--- a/config/quickshell/glyph/home/Home.qml
++++ b/config/quickshell/glyph/home/Home.qml
+@@ -1,7 +1,6 @@
+ import QtQuick
+ import Quickshell
+ import Quickshell.Bluetooth
+-import Quickshell.Hyprland
+ import Quickshell.Services.UPower
+ import Quickshell.Wayland
+ import qs
+@@ -19,7 +18,8 @@ PanelWindow {
+     WlrLayershell.layer: WlrLayer.Bottom
+     WlrLayershell.namespace: "glyph-home"
+ 
+-    readonly property bool home: (Hyprland.focusedWorkspace?.toplevels.values.length ?? 0) === 0
++    readonly property var workspace: Niri.workspaceForOutput(screen?.name ?? "")
++    readonly property bool home: Niri.ready && workspace?.active_window_id == null
+     Binding { target: SysStats; property: "detailed"; value: root.home || Sys.deckOpen }
+     // not in a delegate: a destroyed Binding does not return the value -- remove the widget and cava would run forever
+     Binding { target: Cava; property: "active"; value: root.home && bento.model.some(w => w.id === "cava") }
+diff --git a/config/quickshell/glyph/services/Niri.qml b/config/quickshell/glyph/services/Niri.qml
+new file mode 100644
+index 0000000..0e6fa8e
+--- /dev/null
++++ b/config/quickshell/glyph/services/Niri.qml
+@@ -0,0 +1,38 @@
++pragma Singleton
++
++import Quickshell
++import Quickshell.Io
++
++Singleton {
++    id: root
++
++    property var workspaces: []
++    property bool ready: false
++
++    function workspaceForOutput(output) {
++        return workspaces.find(w => w.output === output && w.is_active) ?? null;
++    }
++
++    function acceptLine(line) {
++        let event;
++        try { event = JSON.parse(line); } catch (e) { return; }
++
++        if (event.WorkspacesChanged) {
++            workspaces = event.WorkspacesChanged.workspaces;
++            ready = true;
++            return;
++        }
++
++        const activeWindow = event.WorkspaceActiveWindowChanged;
++        if (activeWindow) {
++            workspaces = workspaces.map(w => w.id === activeWindow.workspace_id
++                ? Object.assign({}, w, { active_window_id: activeWindow.active_window_id }) : w);
++        }
++    }
++
++    Process {
++        running: true
++        command: ["niri", "msg", "--json", "event-stream"]
++        stdout: SplitParser { onRead: line => root.acceptLine(line) }
++    }
++}
+-- 
+2.98.0
+

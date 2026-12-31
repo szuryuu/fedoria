@@ -1,0 +1,143 @@
+From 8abfe82694454e250cce8a228fe5da510337d3fa Mon Sep 17 00:00:00 2001
+From: szuryuu <ilhamdzaky2007@gmail.com>
+Date: Thu, 31 Dec 2026 08:27:14 +0700
+Subject: [PATCH 6/9] feat(niri): add window and layout IPC state
+
+---
+ config/quickshell/glyph/Sys.qml               |  4 +--
+ config/quickshell/glyph/deck/Deck.qml         |  2 +-
+ config/quickshell/glyph/launcher/Launcher.qml | 12 ++++++--
+ config/quickshell/glyph/quick/Quick.qml       |  4 +--
+ config/quickshell/glyph/services/Niri.qml     | 28 +++++++++++++++++++
+ 5 files changed, 42 insertions(+), 8 deletions(-)
+
+diff --git a/config/quickshell/glyph/Sys.qml b/config/quickshell/glyph/Sys.qml
+index 7126ac3..afc57ed 100644
+--- a/config/quickshell/glyph/Sys.qml
++++ b/config/quickshell/glyph/Sys.qml
+@@ -41,9 +41,7 @@ Singleton {
+     function setBri(v) { Backlight.set(v); }
+     Binding { target: Backlight; property: "steps"; value: Theme.state.briSteps }
+ 
+-    // Keyboard layout reporting is deferred; no compositor-specific query is run here.
+-    property string kbd: ""
+-    readonly property string layout: kbd.slice(0, 2).toLowerCase() // "English (US)" → en
++    readonly property string layout: ["qw", "dv"][Niri.keyboardLayoutIndex] ?? "qw"
+ 
+     // ---- recording and airplane mode: hypr keybinds toggle them too, hence polling. Night light -- shared with demonshot, in its rules.json
+     // ponytail: pgrep every 3 s; if it becomes noticeable -- watch processes via systemd-run --scope ----
+diff --git a/config/quickshell/glyph/deck/Deck.qml b/config/quickshell/glyph/deck/Deck.qml
+index 99de815..6f1a769 100644
+--- a/config/quickshell/glyph/deck/Deck.qml
++++ b/config/quickshell/glyph/deck/Deck.qml
+@@ -18,7 +18,7 @@ Scope {
+     function close() { on = null; pending = null; Theme.menuClosed(); }
+     function toggle() {
+         if (on || pending) { close(); return; }
+-        opening(Quickshell.screens[0]);
++        opening(Quickshell.screens.find(s => s.name === Niri.focusedOutput) ?? Quickshell.screens[0]);
+     }
+ 
+     readonly property var ids: Theme.state.deck.filter(id => Theme.decks.includes(id))
+diff --git a/config/quickshell/glyph/launcher/Launcher.qml b/config/quickshell/glyph/launcher/Launcher.qml
+index ade2072..37b38c7 100644
+--- a/config/quickshell/glyph/launcher/Launcher.qml
++++ b/config/quickshell/glyph/launcher/Launcher.qml
+@@ -4,6 +4,7 @@ import Quickshell.Io
+ import Quickshell.Wayland
+ import qs
+ import qs.components
++import qs.services
+ 
+ // launcher: tap Super. Panel 860 centered, screen dims to 74%. Search pill with a red caret,
+ // modes as chips (Tab): apps / run / windows / calc. No query -- "recent" and all apps in a grid of 6, alphabet on the right.
+@@ -44,8 +45,15 @@ PanelWindow {
+         target: DesktopEntries.applications
+         function onValuesChanged() { appsT.restart(); }
+     }
+-    // Window listing/focus is deferred until the compositor-specific launcher port.
+-    readonly property var wins: []
++    readonly property var wins: {
++        const workspaceId = Niri.focusedWorkspace?.id;
++        if (workspaceId === undefined) return [];
++        return Niri.windows.filter(w => w.workspace_id === workspaceId).sort((a, b) => Number(b.is_focused) - Number(a.is_focused)).map(w => {
++            const appId = String(w.app_id ?? ""), title = String(w.title || appId || "window");
++            const app = DesktopEntries.applications.values.find(e => e.id === appId);
++            return { name: title, src: app?.icon ? Quickshell.iconPath(app.icon, true) : "", glyph: root.glyph(`${appId} ${title}`), extra: appId.toLowerCase(), run: () => Quickshell.execDetached(["niri", "msg", "action", "focus-window", "--id", String(w.id)]) };
++        });
++    }
+ 
+     // subsequence: word start and consecutive -- higher. hl -- indexes of matched letters
+     function match(s, q) {
+diff --git a/config/quickshell/glyph/quick/Quick.qml b/config/quickshell/glyph/quick/Quick.qml
+index 1fda713..8d2e045 100644
+--- a/config/quickshell/glyph/quick/Quick.qml
++++ b/config/quickshell/glyph/quick/Quick.qml
+@@ -22,7 +22,7 @@ PanelWindow {
+     property bool peeked: false
+     property bool pendingOpen: false
+     function showMenu(hover, targetScreen) {
+-        screen = targetScreen ?? Quickshell.screens[0];
++        screen = targetScreen ?? Quickshell.screens.find(s => s.name === Niri.focusedOutput) ?? Quickshell.screens[0];
+         peeked = hover;
+         pendingOpen = true;
+         const sc = screen ?? Quickshell.screens[0];
+@@ -40,7 +40,7 @@ PanelWindow {
+     // open list: "wifi" | "bt" -- under the pills (Picker), "rec" -- under the tiles (Rec), "" -- nothing
+     property string pick: ""
+     onOpenChanged: if (open) Sys.earRun([]); else pick = ""
+-    // cursor 300 ms outside the panel and the Hot strip -- close. seen: Hyprland does not report the cursor to a fresh surface until the mouse moves --
++    // cursor 300 ms outside the panel and the Hot strip -- close. The cursor may not be reported to a fresh surface until it moves --
+     // until the first movement it is unknown where it is, and the panel waits (otherwise with a still cursor it would open and immediately close)
+     Timer { interval: 300; running: root.open && seen.hovered && !keep.hovered && !edge.hovered; onTriggered: root.close() }
+ 
+diff --git a/config/quickshell/glyph/services/Niri.qml b/config/quickshell/glyph/services/Niri.qml
+index 4fccfa6..4e16772 100644
+--- a/config/quickshell/glyph/services/Niri.qml
++++ b/config/quickshell/glyph/services/Niri.qml
+@@ -7,7 +7,11 @@ Singleton {
+     id: root
+ 
+     property var workspaces: []
++    property var windows: []
++    property int keyboardLayoutIndex: 0
+     property bool ready: false
++    readonly property var focusedWorkspace: workspaces.find(w => w.is_focused) ?? null
++    readonly property string focusedOutput: focusedWorkspace?.output ?? ""
+ 
+     function workspaceForOutput(output) {
+         return workspaces.find(w => w.output === output && w.is_active) ?? null;
+@@ -36,6 +40,30 @@ Singleton {
+         if (activeWindow) {
+             workspaces = workspaces.map(w => w.id === activeWindow.workspace_id
+                 ? Object.assign({}, w, { active_window_id: activeWindow.active_window_id }) : w);
++            return;
++        }
++
++        if (event.WindowsChanged) {
++            windows = event.WindowsChanged.windows;
++            return;
++        }
++        if (event.WindowOpenedOrChanged) {
++            const window = event.WindowOpenedOrChanged.window;
++            windows = windows.some(w => w.id === window.id)
++                ? windows.map(w => w.id === window.id ? window : w)
++                : windows.concat([window]);
++            return;
++        }
++        if (event.WindowClosed) {
++            windows = windows.filter(w => w.id !== event.WindowClosed.id);
++            return;
++        }
++        if (event.WindowFocusChanged) {
++            windows = windows.map(w => Object.assign({}, w, { is_focused: w.id === event.WindowFocusChanged.id }));
++            return;
++        }
++        if (event.KeyboardLayoutsChanged) {
++            keyboardLayoutIndex = event.KeyboardLayoutsChanged.keyboard_layouts.current_idx;
+         }
+     }
+ 
+-- 
+2.98.0
+

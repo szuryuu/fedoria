@@ -1,0 +1,54 @@
+From 92cc8c8a7f174270a78b4345504347630ee9c3c6 Mon Sep 17 00:00:00 2001
+From: szuryuu <ilhamdzaky2007@gmail.com>
+Date: Thu, 31 Dec 2026 09:20:32 +0700
+Subject: [PATCH 8/9] fix(niri): reset layout before Glyph lock
+
+Freeze the remaining Vapourglass-only game effect on Glyph and clarify that Niri compositor effects are not ported.
+---
+ config/quickshell/glyph/power/Power.qml    | 2 +-
+ config/quickshell/glyph/quick/Quick.qml    | 2 +-
+ config/quickshell/glyph/settings/Rules.qml | 2 +-
+ 3 files changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/config/quickshell/glyph/power/Power.qml b/config/quickshell/glyph/power/Power.qml
+index 3dbc437..56bd498 100644
+--- a/config/quickshell/glyph/power/Power.qml
++++ b/config/quickshell/glyph/power/Power.qml
+@@ -12,7 +12,7 @@ PanelWindow {
+ 
+     property int sel: 2
+     readonly property var items: [
+-        ["LOCK", () => Quickshell.execDetached(["swaylock", "-f"])],
++        ["LOCK", () => Quickshell.execDetached(["sh", "-c", "niri msg action switch-layout 0; swaylock -f"])],
+         ["SLEEP", () => Quickshell.execDetached(["systemctl", "suspend"])],
+         ["SHUT DOWN", () => Quickshell.execDetached(["systemctl", "poweroff"])],
+         ["REBOOT", () => Quickshell.execDetached(["systemctl", "reboot"])],
+diff --git a/config/quickshell/glyph/quick/Quick.qml b/config/quickshell/glyph/quick/Quick.qml
+index 8d2e045..0767ae7 100644
+--- a/config/quickshell/glyph/quick/Quick.qml
++++ b/config/quickshell/glyph/quick/Quick.qml
+@@ -215,7 +215,7 @@ PanelWindow {
+ 
+                     // power mode, like caelestia: four cells, white fill slides to the selected one; ticks -- strength.
+                     // ultra -- also 60 Hz and no animations, blur or shadows (Rules.modes)
+-                    // on the right -- game mode, like caelestia (Rules.store.game): no animations, blur, shadows or gaps, tearing
++                    // on the right -- Game freezes the Vapourglass animation only; Niri compositor effects are not ported
+                     Row {
+                         width: parent.width
+                         spacing: 12
+diff --git a/config/quickshell/glyph/settings/Rules.qml b/config/quickshell/glyph/settings/Rules.qml
+index bd6f9a3..03cb55f 100644
+--- a/config/quickshell/glyph/settings/Rules.qml
++++ b/config/quickshell/glyph/settings/Rules.qml
+@@ -54,7 +54,7 @@ Singleton {
+             property bool shadow: true
+             property bool motion: true
+             property bool ultra: false   // ultra mode (setMode 0): 60 Hz and no decorations on top of the settings
+-            property bool game: false    // game mode, like caelestia: no animations, blur, shadows, gaps or rounding, tearing (Theme.apply)
++            property bool game: false    // freezes the Glyph Vapourglass shader; Niri compositor effects are not ported
+             // Colors
+             property int palette: 0
+             property bool paintHypr: false
+-- 
+2.98.0
+

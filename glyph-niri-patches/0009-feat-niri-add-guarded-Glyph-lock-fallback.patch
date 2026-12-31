@@ -1,0 +1,144 @@
+From 9831a5a59317e9658a56680fc2909423741247e1 Mon Sep 17 00:00:00 2001
+From: szuryuu <ilhamdzaky2007@gmail.com>
+Date: Thu, 31 Dec 2026 10:31:18 +0700
+Subject: [PATCH 9/9] feat(niri): add guarded Glyph lock fallback
+
+Use Niri's tracked layout and swaylock's system PAM stack for Glyph lock. Keep shared state read-only in the lock process so failures can hand off safely.
+---
+ config/quickshell/glyph/Theme.qml          |  8 +++++---
+ config/quickshell/glyph/lock.qml           | 24 +++++-----------------
+ config/quickshell/glyph/power/Power.qml    |  4 ++--
+ config/quickshell/glyph/settings/Rules.qml |  5 +++--
+ 4 files changed, 15 insertions(+), 26 deletions(-)
+
+diff --git a/config/quickshell/glyph/Theme.qml b/config/quickshell/glyph/Theme.qml
+index 12dc1e7..329b797 100644
+--- a/config/quickshell/glyph/Theme.qml
++++ b/config/quickshell/glyph/Theme.qml
+@@ -12,6 +12,8 @@ Singleton {
+     // state survives a restart, and the lock reads it too (separate process)
+     readonly property alias state: st
+     readonly property bool light: st.light
++    // The lock shares these visuals but must not initialize or rewrite persisted settings.
++    readonly property bool readOnly: Quickshell.env("GLYPH_LOCK_READONLY") === "1"
+ 
+     // Palette order: background, panel, tile, line, muted, secondary, foreground, ink.
+     readonly property var palettes: [
+@@ -55,7 +57,7 @@ Singleton {
+     Timer {
+         interval: 66
+         repeat: true
+-        running: root.glass && !Rules.store.ultra && !Rules.store.game
++        running: !root.readOnly && root.glass && !Rules.store.ultra && !Rules.store.game
+         onTriggered: root.vaporPhase = (root.vaporPhase + 0.00415) % (2 * Math.PI)
+     }
+     readonly property var accents: glass ? ["#64D8FF", "#A99BFF", "#FFB572", "#78E4B8", "#FF8FAB"] : [fg, fg, fg, fg, fg]
+@@ -142,8 +144,8 @@ Singleton {
+         watchChanges: true
+         onFileChanged: reload()
+         // write -- once at the end of the turn: writeAdapter() on every field in a row mixes up neighbors
+-        onAdapterUpdated: Qt.callLater(stateFile.writeAdapter)
+-        onLoadFailed: err => { if (err === FileViewError.FileNotFound) writeAdapter(); }
++        onAdapterUpdated: if (!root.readOnly) Qt.callLater(stateFile.writeAdapter)
++        onLoadFailed: err => { if (!root.readOnly && err === FileViewError.FileNotFound) writeAdapter(); }
+ 
+         JsonAdapter {
+             id: st
+diff --git a/config/quickshell/glyph/lock.qml b/config/quickshell/glyph/lock.qml
+index f803b86..3dbe772 100644
+--- a/config/quickshell/glyph/lock.qml
++++ b/config/quickshell/glyph/lock.qml
+@@ -1,13 +1,12 @@
+ import QtQuick
+ import Quickshell
+-import Quickshell.Hyprland
+-import Quickshell.Io
+ import Quickshell.Services.Pam
+ import Quickshell.Wayland
++import qs.services
+ import "lock"
+ 
+-// lock -- a separate process, as in demonshot: qs -p .../glyph/lock.qml (called by `rice lock`). Unlocked -- we exit.
+-// Shell crashed -- the lock lives; lock crashed -- Hyprland keeps the screen covered, SUPER+ALT+L starts it again
++// lock -- a separate process launched by glyph-lock. Unlocked -- we exit.
++// If this process crashes, glyph-lock hands off to swaylock while Niri keeps the session locked.
+ ShellRoot {
+     id: shell
+     // hot-reload recreates WlSessionLock: the old one dies, the process hangs without a screen
+@@ -27,8 +26,7 @@ ShellRoot {
+ 
+     PamContext {
+         id: pam
+-        config: "lock"
+-        configDirectory: Quickshell.shellPath("pam")
++        config: "swaylock"
+         onResponseRequiredChanged: if (responseRequired) respond(gate.buffer)
+         onCompleted: res => {
+             gate.buffer = "";
+@@ -40,24 +38,12 @@ ShellRoot {
+     }
+     Timer { id: unlockT; interval: 470; onTriggered: lock.locked = false }
+ 
+-    property string layout: "en"
+-    function short(name) { return name.slice(0, 2).toLowerCase(); }
+-    Process {
+-        running: true
+-        command: ["sh", "-c", "hyprctl devices -j | jq -r '.keyboards[] | select(.main) | .active_keymap'"]
+-        stdout: StdioCollector { onStreamFinished: if (text.trim()) shell.layout = shell.short(text.trim()) }
+-    }
+-    Connections {
+-        target: Hyprland
+-        function onRawEvent(e) { if (e.name === "activelayout") shell.layout = shell.short(e.data.split(",").pop()); }
+-    }
+-
+     WlSessionLock {
+         id: lock
+         locked: true
+         // ponytail: lockedChanged does not arrive after locked = false (quickshell 0.3.2), and secure crashes -- we exit on it
+         onSecureChanged: if (!secure) Qt.quit()
+ 
+-        LockSurface { auth: gate; layout: shell.layout }
++        LockSurface { auth: gate; layout: ["qw", "dv"][Niri.keyboardLayoutIndex] ?? "qw" }
+     }
+ }
+diff --git a/config/quickshell/glyph/power/Power.qml b/config/quickshell/glyph/power/Power.qml
+index 56bd498..f56c6bc 100644
+--- a/config/quickshell/glyph/power/Power.qml
++++ b/config/quickshell/glyph/power/Power.qml
+@@ -12,8 +12,8 @@ PanelWindow {
+ 
+     property int sel: 2
+     readonly property var items: [
+-        ["LOCK", () => Quickshell.execDetached(["sh", "-c", "niri msg action switch-layout 0; swaylock -f"])],
+-        ["SLEEP", () => Quickshell.execDetached(["systemctl", "suspend"])],
++        ["LOCK", () => Quickshell.execDetached([Quickshell.env("HOME") + "/.config/niri/bin/glyph-lock"])],
++        ["SLEEP", () => Quickshell.execDetached(["sh", "-c", "niri msg action switch-layout 0; swaylock -f && systemctl suspend"])],
+         ["SHUT DOWN", () => Quickshell.execDetached(["systemctl", "poweroff"])],
+         ["REBOOT", () => Quickshell.execDetached(["systemctl", "reboot"])],
+         ["LOG OUT", () => Quickshell.execDetached(["niri", "msg", "action", "quit"])]
+diff --git a/config/quickshell/glyph/settings/Rules.qml b/config/quickshell/glyph/settings/Rules.qml
+index 03cb55f..a14bebf 100644
+--- a/config/quickshell/glyph/settings/Rules.qml
++++ b/config/quickshell/glyph/settings/Rules.qml
+@@ -10,6 +10,7 @@ Singleton {
+     id: root
+ 
+     readonly property string dir: Quickshell.env("HOME") + "/.config/demonshot"
++    readonly property bool readOnly: Quickshell.env("GLYPH_LOCK_READONLY") === "1"
+     readonly property alias store: adapter
+ 
+     // eight colors in Theme order: void crypt wine plum rose crimson ash bone
+@@ -34,8 +35,8 @@ Singleton {
+         watchChanges: true
+         onFileChanged: this.reload()
+         // write -- once at the end of the turn: writeAdapter() on every field in a row mixes up neighbors (a preset changes four at once)
+-        onAdapterUpdated: Qt.callLater(file.writeAdapter)
+-        onLoadFailed: err => { if (err === FileViewError.FileNotFound) this.writeAdapter(); } // first run: file with defaults
++        onAdapterUpdated: if (!root.readOnly) Qt.callLater(file.writeAdapter)
++        onLoadFailed: err => { if (!root.readOnly && err === FileViewError.FileNotFound) this.writeAdapter(); } // first run: file with defaults
+ 
+         // defaults -- as in the hypr config now, so the first run does not shift anything
+         JsonAdapter {
+-- 
+2.98.0
+

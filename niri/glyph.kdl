@@ -1,0 +1,12 @@
+binds {
+    // Glyph panels; Quickshell owns org.freedesktop.Notifications while running.
+    Super+A repeat=false { spawn-sh r#"qs ipc --path "$HOME/.local/share/glyph/config/quickshell/glyph/shell.qml" call glyph toggleQuick"#; }
+    Super+I repeat=false { spawn-sh r#"qs ipc --path "$HOME/.local/share/glyph/config/quickshell/glyph/shell.qml" call glyph toggleSettings"#; }
+    Ctrl+Alt+Space repeat=false { spawn-sh r#"qs ipc --path "$HOME/.local/share/glyph/config/quickshell/glyph/shell.qml" call glyph toggleDeck"#; }
+    Super+Period repeat=false { spawn-sh r#"qs ipc --path "$HOME/.local/share/glyph/config/quickshell/glyph/shell.qml" call glyph toggleCharms"#; }
+    Super+Shift+W repeat=false { spawn-sh r#"qs ipc --path "$HOME/.local/share/glyph/config/quickshell/glyph/shell.qml" call glyph toggleWalls"#; }
+    Super+Alt+W repeat=false { spawn-sh r#"qs ipc --path "$HOME/.local/share/glyph/config/quickshell/glyph/shell.qml" call glyph toggleWalls"#; }
+
+    // Shot is not ported; use Niri's screenshot UI.
+    Print repeat=false { screenshot; }
+}

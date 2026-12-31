@@ -1,0 +1,221 @@
+From 715e156fc51767af899516e5925734ced7cb4812 Mon Sep 17 00:00:00 2001
+From: szuryuu <ilhamdzaky2007@gmail.com>
+Date: Thu, 31 Dec 2026 08:23:48 +0700
+Subject: [PATCH 5/9] fix(network): avoid unsupported portal and PSK APIs
+
+---
+ config/quickshell/glyph/quick/Picker.qml | 81 +++---------------------
+ config/quickshell/glyph/quick/Quick.qml  |  2 +-
+ config/quickshell/glyph/vpn/Vpn.qml      | 24 -------
+ 3 files changed, 10 insertions(+), 97 deletions(-)
+
+diff --git a/config/quickshell/glyph/quick/Picker.qml b/config/quickshell/glyph/quick/Picker.qml
+index 054e81f..936591d 100644
+--- a/config/quickshell/glyph/quick/Picker.qml
++++ b/config/quickshell/glyph/quick/Picker.qml
+@@ -1,10 +1,11 @@
+ import QtQuick
++import Quickshell
+ import Quickshell.Bluetooth
+ import Quickshell.Networking
+ import qs
+ import qs.components
+ 
+-// list under the pills (right click on Wi-Fi/Bluetooth). Networks: click connects and disconnects, a new secured one -- a password row.
++// list under the pills (right click on Wi-Fi/Bluetooth). Networks: click connects/disconnects; new secured networks open nmtui.
+ // Devices: a click connects and disconnects paired ones, unknown ones -- pairs them (pair). Searches only while the list is open
+ Rectangle {
+     id: root
+@@ -15,25 +16,16 @@ Rectangle {
+     readonly property var wifi: Networking.devices.values.find(d => d.type === DeviceType.Wifi) ?? null
+     readonly property var bt: Bluetooth.defaultAdapter
+     readonly property bool on: isWifi ? Networking.wifiEnabled : bt?.enabled ?? false
+-    // network with a login page: Vpn opens the portal itself (and lifts the vpn), here -- reopen it if the tab was closed
+-    readonly property bool portal: Networking.connectivity === NetworkConnectivity.Portal
+-
+-    property var ask: null // network that needs a password
+-    property string err
+-    onKindChanged: { ask = null; err = ""; }
+-    // password sent -- focus back to the panel so Esc closes it
+-    onAskChanged: if (!ask && pw.activeFocus) root.forceActiveFocus()
+-
+     Binding { when: root.isWifi && root.on; target: root.wifi; property: "scannerEnabled"; value: true }
+     Binding { when: root.kind === "bt" && root.on; target: root.bt; property: "discovering"; value: true }
+ 
+-    // own network first, then saved, then by strength. While a password is being typed -- only that network: re-sorting would eat the input
++    // own network first, then saved, then by strength.
+     readonly property var nets: !isWifi || !wifi ? [] : wifi.networks.values.filter(n => n.name)
+         .sort((a, b) => b.connected - a.connected || b.known - a.known || b.signalStrength - a.signalStrength).slice(0, 6)
+     // unnamed ones (address only) -- air noise
+     readonly property var devs: kind !== "bt" || !bt ? [] : bt.devices.values.filter(d => d.paired || d.deviceName)
+         .sort((a, b) => b.connected - a.connected || b.paired - a.paired).slice(0, 6)
+-    readonly property var rows: !on ? [] : ask ? [ask] : isWifi ? nets : devs
++    readonly property var rows: !on ? [] : isWifi ? nets : devs
+ 
+     function bars(n) {
+         const lock = n.security !== WifiSecurityType.Open && n.security !== WifiSecurityType.Owe;
+@@ -43,18 +35,17 @@ Rectangle {
+     function btIcon(i) {
+         return /audio|head/.test(i) ? "\u{F02CB}" : /mouse/.test(i) ? "\u{F037D}" : /keyboard/.test(i) ? "\u{F030C}" : /phone/.test(i) ? "\u{F03F2}" : "\u{F00AF}";
+     }
+-    // ponytail: enterprise (EAP) will not work here -- only psk; if needed -- nmcli in demonshot Settings
++    // Quickshell 0.2.1 has no PSK API; nmtui handles new secured networks without exposing the password.
+     function tap(o) {
+         touched();
+-        err = "";
+         if (!isWifi) {
+             if (o.pairing) return o.cancelPair();
+             if (!o.paired) { o.trusted = true; return o.pair(); }
+             return o.connected ? o.disconnect() : o.connect();
+         }
+-        if (o.connected) return portal ? Qt.openUrlExternally("http://neverssl.com") : o.disconnect();
++        if (o.connected) return o.disconnect();
+         if (o.known || o.security === WifiSecurityType.Open || o.security === WifiSecurityType.Owe) return o.connect();
+-        ask = o;
++        Quickshell.execDetached(["kitty", "-e", "nmtui"]);
+     }
+ 
+     visible: kind === "wifi" || kind === "bt"
+@@ -76,19 +67,8 @@ Rectangle {
+                 x: 4
+                 anchors.verticalCenter: parent.verticalCenter
+                 text: !root.on ? `${root.isWifi ? "wi-fi" : "bluetooth"} · off`
+-                    : root.ask ? "password"
+                     : root.isWifi ? `networks · ${root.nets.length}` : `devices · ${root.bt?.discovering ? "searching" : root.devs.length}`
+             }
+-            Lb {
+-                anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+-                rightPadding: 4
+-                width: Math.min(implicitWidth, parent.width * 0.6)
+-                elide: Text.ElideRight
+-                visible: !!root.err || !!root.ask
+-                text: root.err || "cancel"
+-                color: Theme.materialColor(this, "fg")
+-                TapHandler { onTapped: { root.touched(); root.err = ""; root.ask = null; } }
+-            }
+         }
+ 
+         Repeater {
+@@ -133,7 +113,7 @@ Rectangle {
+                     Lb {
+                         px: 10
+                         text: root.isWifi
+-                            ? `${row.on ? (root.portal ? "sign in" : "connected") : row.busy ? "connecting" : row.o.known ? "saved" : WifiSecurityType.toString(row.o.security).toLowerCase()} · ${Math.round(row.o.signalStrength * 100)}%`
++                            ? `${row.on ? "connected" : row.busy ? "connecting" : row.o.known ? "saved" : WifiSecurityType.toString(row.o.security).toLowerCase()} · ${Math.round(row.o.signalStrength * 100)}%`
+                             : (row.o.pairing ? "pairing" : row.o.state === BluetoothDeviceState.Connecting ? "connecting" : row.o.state === BluetoothDeviceState.Disconnecting ? "disconnecting"
+                                : row.on ? "connected" : row.o.paired ? "paired" : "pair") + (row.o.batteryAvailable ? ` · ${Math.round(row.o.battery * 100)}%` : "")
+                     }
+@@ -142,54 +122,11 @@ Rectangle {
+                 TapHandler { onTapped: root.tap(row.o) }
+                 // right click on a saved one -- forget
+                 TapHandler { acceptedButtons: Qt.RightButton; onTapped: { root.touched(); if (row.o.known || row.o.paired) row.o.forget(); } }
+-                // no password or a wrong one -- NM asks for the secret: password row again
+-                Connections {
+-                    target: root.isWifi ? row.o : null
+-                    ignoreUnknownSignals: true
+-                    function onConnectionFailed(r) {
+-                        if (r === ConnectionFailReason.NoSecrets) root.ask = row.o;
+-                        else root.err = ConnectionFailReason.toString(r);
+-                    }
+-                }
+-            }
+-        }
+-
+-        Rectangle {
+-            visible: !!root.ask
+-            width: list.width
+-            height: 56
+-            radius: 28
+-            color: Theme.s1
+-            border { width: 1; color: Theme.materialColor(this, "s3") }
+-            onVisibleChanged: if (visible) pw.forceActiveFocus()
+-            TextInput {
+-                id: pw
+-                anchors { left: parent.left; leftMargin: 22; right: go.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
+-                echoMode: TextInput.Password
+-                passwordCharacter: "•"
+-                font { family: Theme.mono; pixelSize: 16; letterSpacing: 2 }
+-                color: Theme.materialColor(this, "fg")
+-                selectionColor: Theme.materialColor(this, "fg")
+-                selectedTextColor: Theme.materialColor(this, "ink")
+-                clip: true
+-                onAccepted: if (text) go.send()
+-                Lb { visible: !pw.text; anchors.verticalCenter: parent.verticalCenter; text: "enter password"; color: Theme.materialColor(this, "mute") }
+-            }
+-            Rectangle {
+-                id: go
+-                function send() { root.touched(); root.ask.connectWithPsk(pw.text); pw.text = ""; root.ask = null; }
+-                anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
+-                width: 44
+-                height: 44
+-                radius: 22
+-                color: pw.text ? Theme.materialColor(this, "fg") : Theme.materialColor(this, "s3")
+-                Icon { anchors.centerIn: parent; text: "\u{F0054}"; font.pixelSize: 19; color: pw.text ? Theme.materialColor(this, "ink") : Theme.materialColor(this, "grey") }
+-                TapHandler { onTapped: if (pw.text) go.send() }
+             }
+         }
+ 
+         Lb {
+-            visible: root.on && !root.ask && !root.rows.length
++            visible: root.on && !root.rows.length
+             x: 4
+             topPadding: 4
+             bottomPadding: 4
+diff --git a/config/quickshell/glyph/quick/Quick.qml b/config/quickshell/glyph/quick/Quick.qml
+index a547560..1fda713 100644
+--- a/config/quickshell/glyph/quick/Quick.qml
++++ b/config/quickshell/glyph/quick/Quick.qml
+@@ -125,7 +125,7 @@ PanelWindow {
+                             on: Networking.wifiEnabled
+                             icon: on ? "\u{F05A9}" : "\u{F05AA}"
+                             name: "Wi-Fi"
+-                            sub: !on ? "off" : (Networking.connectivity === NetworkConnectivity.Portal ? "sign in · " : "") + (root.net?.name ?? "no network")
++                            sub: !on ? "off" : root.net?.name ?? "no network"
+                             picked: root.pick === "wifi"
+                             onClicked: Networking.wifiEnabled = !Networking.wifiEnabled
+                             onMenu: root.pick = picked ? "" : "wifi"
+diff --git a/config/quickshell/glyph/vpn/Vpn.qml b/config/quickshell/glyph/vpn/Vpn.qml
+index c91f51c..560e59f 100644
+--- a/config/quickshell/glyph/vpn/Vpn.qml
++++ b/config/quickshell/glyph/vpn/Vpn.qml
+@@ -1,7 +1,6 @@
+ import QtQuick
+ import Quickshell
+ import Quickshell.Io
+-import Quickshell.Networking
+ import Quickshell.Wayland
+ import qs
+ import qs.components
+@@ -95,29 +94,6 @@ PanelWindow {
+     property date since: new Date()
+     onConnectedChanged: if (connected) since = new Date()
+ 
+-    // public network with a login page: the tunnel will not let it through (dns-hijack, MATCH,PROXY) -- disable it and open the portal;
+-    // the network let us through (Full) -- enable it back. NM checks connectivity outside the tunnel (bound to wlan0), so it sees Portal honestly
+-    property bool portal: false
+-    Connections {
+-        target: Networking
+-        function onConnectivityChanged() {
+-            if (Networking.connectivity === NetworkConnectivity.Portal && !root.portal) {
+-                root.portal = root.connected;
+-                if (root.connected) {
+-                    root.flip();
+-                    Quickshell.execDetached(["notify-send", "-a", "vpn", "Portal", "tunnel lifted until network login"]);
+-                }
+-                gate.restart(); // browser -- when verge has already dropped system proxy
+-            } else if (Networking.connectivity === NetworkConnectivity.Full && root.portal) {
+-                root.portal = false;
+-                if (!root.connected) root.flip();
+-            }
+-        }
+-    }
+-    Timer { id: gate; interval: 1500; onTriggered: Qt.openUrlExternally("http://neverssl.com") }
+-    // after login NM rechecks connectivity with a growing interval up to 5 minutes -- we hurry it ourselves
+-    Timer { running: root.portal; interval: 5000; repeat: true; onTriggered: Networking.checkConnectivity() }
+-
+     // ---- verge: profile (name, source, when updated, how much used) ----
+     readonly property string home: (Quickshell.env("XDG_DATA_HOME") || Quickshell.env("HOME") + "/.local/share") + "/io.github.clash-verge-rev.clash-verge-rev"
+     property var prof: ({})
+-- 
+2.98.0
+

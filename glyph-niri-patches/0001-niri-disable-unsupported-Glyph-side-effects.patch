@@ -1,0 +1,705 @@
+From 9c3a963689664fddb7a70243ff3d007168806659 Mon Sep 17 00:00:00 2001
+From: szuryuu <ilhamdzaky2007@gmail.com>
+Date: Thu, 31 Dec 2026 07:57:28 +0700
+Subject: [PATCH 1/9] niri: disable unsupported Glyph side effects
+
+---
+ config/quickshell/glyph/Sys.qml               |  14 +-
+ config/quickshell/glyph/Theme.qml             |  60 +------
+ config/quickshell/glyph/deck/Deck.qml         |  17 +-
+ config/quickshell/glyph/launcher/Launcher.qml |  10 +-
+ config/quickshell/glyph/power/Power.qml       |   7 +-
+ config/quickshell/glyph/prefs/Prefs.qml       |  21 +--
+ config/quickshell/glyph/quick/Quick.qml       |   3 +-
+ config/quickshell/glyph/settings/AppTheme.qml |  29 +---
+ config/quickshell/glyph/settings/Rules.qml    | 111 ++-----------
+ config/quickshell/glyph/settings/app-theme.py | 154 +-----------------
+ config/quickshell/glyph/shot/Shot.qml         |  12 +-
+ 11 files changed, 34 insertions(+), 404 deletions(-)
+
+diff --git a/config/quickshell/glyph/Sys.qml b/config/quickshell/glyph/Sys.qml
+index 3cd8c5d..7126ac3 100644
+--- a/config/quickshell/glyph/Sys.qml
++++ b/config/quickshell/glyph/Sys.qml
+@@ -3,7 +3,6 @@ pragma Singleton
+ import QtQuick
+ import Quickshell
+ import Quickshell.Bluetooth
+-import Quickshell.Hyprland
+ import Quickshell.Io
+ import Quickshell.Services.Pipewire
+ import Quickshell.Services.SystemTray
+@@ -42,17 +41,8 @@ Singleton {
+     function setBri(v) { Backlight.set(v); }
+     Binding { target: Backlight; property: "steps"; value: Theme.state.briSteps }
+ 
+-    // ---- layout: start -- the main keyboard from hyprctl, then the activelayout event ----
++    // Keyboard layout reporting is deferred; no compositor-specific query is run here.
+     property string kbd: ""
+-    Process {
+-        running: true
+-        command: ["hyprctl", "devices", "-j"]
+-        stdout: StdioCollector { onStreamFinished: root.kbd = JSON.parse(this.text).keyboards.find(k => k.main)?.active_keymap ?? "" }
+-    }
+-    Connections {
+-        target: Hyprland
+-        function onRawEvent(e) { if (e.name === "activelayout") root.kbd = e.data.slice(e.data.lastIndexOf(",") + 1); }
+-    }
+     readonly property string layout: kbd.slice(0, 2).toLowerCase() // "English (US)" → en
+ 
+     // ---- recording and airplane mode: hypr keybinds toggle them too, hence polling. Night light -- shared with demonshot, in its rules.json
+@@ -83,7 +73,7 @@ Singleton {
+     }
+     // second time -- stop. Region -- slurp; selection canceled -- gsr does not start, rec fixes the polling
+     function toggleRec() {
+-        const w = Theme.state.recArea ? `-w region -region "$(slurp -f %wx%h+%x+%y)"` : `-w ${Hyprland.focusedMonitor?.name ?? "screen"}`;
++        const w = Theme.state.recArea ? `-w region -region "$(slurp -f %wx%h+%x+%y)"` : `-w ${Quickshell.screens[0]?.name ?? "screen"}`;
+         sh(`pkill -INT -f '^gpu-screen-recorder' || exec gpu-screen-recorder ${w} ${recArgs()} -o "$(xdg-user-dir VIDEOS)/rec-$(date +%F_%H-%M-%S).mp4"`);
+         rec = !rec;
+     }
+diff --git a/config/quickshell/glyph/Theme.qml b/config/quickshell/glyph/Theme.qml
+index f4de5c0..12dc1e7 100644
+--- a/config/quickshell/glyph/Theme.qml
++++ b/config/quickshell/glyph/Theme.qml
+@@ -211,62 +211,6 @@ Singleton {
+     // bar tray
+     readonly property var bars: ["layout", "wifi", "bluetooth", "sound", "notes", "battery", "mode", "power"]
+ 
+-    // ---- the look of everything outside the shell. Called only by shell.qml: at startup and on theme change ----
+-    // hypr inherits from demonshot: monitor, input, idle, night light and motion are set by its Rules (shell.qml), animations -- from the
+-    // hypr config. From here -- gaps/border/blur/shadows from its rules.json, while glyph's own -- border colors, shadows, groups, background and
+-    // rounding 20 (without them the red glow and demonshot groups from hypr/variables.lua would remain).
+-    // Back to demonshot: `rice switch` runs hyprctl reload, its applyAll repaints
+-    function hypr(lua) { Quickshell.execDetached(["hyprctl", "eval", lua]); }
+-
+-    // blur is one global option, but hypr only re-blurs regions it considers damaged: toggling it (ultra/game, a reload)
+-    // leaves the windows already on screen flat until they are moved. A renderer reload re-attaches it everywhere.
+-    property bool _blurApplied: true // what the last apply() left in hypr -- a flip needs that reload
+-
+-    // kitty includes this file after its own colors (include in kitty.conf); demonshot writes its palette there too
+-    FileView { id: kitty; path: Quickshell.env("HOME") + "/.config/demonshot/kitty.conf"; printErrors: false }
+-    // 16 ANSI from the concept: pastel only for the terminal. In the light theme 0<->15 and 7<->8, so white is not lost on white
+-    readonly property var ansi: ["#0E0E0E", "#D71921", "#9BB59A", "#D9C38A", "#8EA3C2", "#B79BC2", "#8FB8B8", "#C9C9C9",
+-                                 "#4A4A4A", "#F0434B", "#B5CCB4", "#E8D6A8", "#AABBD4", "#CDB6D6", "#ABCDCD", "#F2F2F2"]
+-
+-    // repaintAll -- shell.qml after a config reload: hypr re-creates the decorations and the windows on screen lose blur
+-    function apply(repaintAll) {
+-        AppTheme.apply({ id: palettes[paletteIndex].id, light: light, glass: glass, colors: colors, accent: glass ? (light ? "#0077B6" : "#64D8FF") : "#" + hex(fg) });
+-        hypr(`for _, key in ipairs({"glyphGlassRule", "glyphGlassRuleV2", "glyphGlassRuleV3"}) do if _G[key] then _G[key]:set_enabled(false) end end; if not _G.glyphGlassRuleV4 then _G.glyphGlassRuleV4 = hl.layer_rule({ name = "glyph-live-backdrop-v4", match = { namespace = "glyph-(home|bar|deck|quick|launcher|prefs|clip|charms|cal|vpn|buds|power|island|edge).*" }, blur = true, blur_popups = true, xray = false, ignore_alpha = 0.001 }) end; _G.glyphGlassRuleV4:set_enabled(${glass}); if not _G.glyphMenuMotionV2 then _G.glyphMenuMotionV2 = hl.layer_rule({ name = "glyph-menu-motion-v2", match = { namespace = "glyph-(deck|quick|launcher|prefs|clip|charms|cal|vpn|power|bar).*" }, no_anim = true }) end`);
+-
+-        // game mode (Rules.store.game) -- on top of the settings, like ultra: border 1, no gaps or rounding, tearing for
+-        // windows with immediate (games, hyprland/rules.lua). Exit -- your values return, allow_tearing -- false, as in general.lua
+-        const r = Rules.store, g = r.game;
+-        const c = x => `"rgb(${hex(x)})"`;
+-        const activeFrame = glass ? `"rgba(${hex(fg)}55)"` : c(fg);
+-        const inactiveFrame = glass ? `"rgba(${hex(fg)}22)"` : c(s3);
+-        // shadow: in dark -- a barely visible white glow, in light -- a soft black
+-        const shadow = glass ? "rgba(00000038)" : light ? "rgba(0000002E)" : `rgba(${hex(fg)}1A)`;
+-        const blur = Rules.blurOn;
+-        // same eval chunk, so the reload cannot land before the option it repairs
+-        const repair = (repaintAll || blur !== _blurApplied) ? " hl.dispatch(hl.dsp.force_renderer_reload())" : "";
+-        hypr(`hl.config({ general = { gaps_in = ${g ? 0 : r.gapsIn}, gaps_out = ${g ? 0 : r.gapsOut}, border_size = ${g ? 1 : r.border}, allow_tearing = ${g}, `
+-           + `col = { active_border = ${activeFrame}, inactive_border = ${inactiveFrame} } }, `
+-           + `decoration = { rounding = ${g ? 0 : st.rounding}, blur = { enabled = ${blur} }, shadow = { enabled = ${Rules.shadowOn}, color = "${shadow}" } }, `
+-           + `group = { col = { border_active = ${c(fg)}, border_inactive = ${c(s3)}, border_locked_active = ${c(fg)}, border_locked_inactive = ${c(mute)} }, `
+-           + `groupbar = { font_family = "${mono}", text_color = ${c(fg)}, col = { active = ${c(s3)}, inactive = ${c(s1)}, locked_active = ${c(s3)}, locked_inactive = ${c(s1)} } } }, `
+-           + `misc = { background_color = ${c(bg)} } })` + repair);
+-        _blurApplied = blur;
+-
+-        const terminalTexture = glass ? Quickshell.shellPath("term/kitty/" + (light ? "glass-light.png" : "glass-dark.png")) : "none";
+-        const terminalBg = glass ? (light ? "#F4F7FB" : "#17191F") : "#" + hex(s1);
+-        const a = light ? [15, 1, 2, 3, 4, 5, 6, 8, 7, 9, 10, 11, 12, 13, 14, 0].map(i => ansi[i]) : ansi;
+-        kitty.setText("# glyph: written by Theme.apply(), do not edit by hand\n" + [
+-            ["font_family", "Space Mono"], ["window_padding_width", "26 30"], ["cursor_trail", "0"],
+-            ["background_opacity", glass ? (light ? "0.76" : "0.72") : "1"],
+-            ["background_image", terminalTexture], ["background_image_layout", "scaled"],
+-            ["background_image_linear", "no"], ["background_tint", glass ? "0.08" : "0"],
+-            ["background_blur", glass ? "16" : "0"],
+-            ["foreground", fg], ["background", terminalBg], ["cursor", fg], ["cursor_text_color", terminalBg],
+-            ["selection_foreground", fg], ["selection_background", s3], ["url_color", grey],
+-            ["active_border_color", fg], ["inactive_border_color", s3],
+-            ["active_tab_foreground", ink], ["active_tab_background", fg],
+-            ["inactive_tab_foreground", grey], ["inactive_tab_background", terminalBg], ["tab_bar_background", terminalBg]
+-        ].concat(a.map((c, i) => ["color" + i, c])).map(([k, v]) => `${k} ${typeof v === "string" ? v : "#" + hex(v)}`).join("\n") + "\n");
+-        Quickshell.execDetached(["pkill", "-USR1", "-x", "kitty"]);
+-    }
++    // External application and compositor theming is disabled for the Niri migration phase.
++    function apply(repaintAll) {}
+ }
+diff --git a/config/quickshell/glyph/deck/Deck.qml b/config/quickshell/glyph/deck/Deck.qml
+index 3a26e09..99de815 100644
+--- a/config/quickshell/glyph/deck/Deck.qml
++++ b/config/quickshell/glyph/deck/Deck.qml
+@@ -1,6 +1,5 @@
+ import QtQuick
+ import Quickshell
+-import Quickshell.Hyprland
+ import Quickshell.Io
+ import Quickshell.Wayland
+ import qs
+@@ -19,7 +18,7 @@ Scope {
+     function close() { on = null; pending = null; Theme.menuClosed(); }
+     function toggle() {
+         if (on || pending) { close(); return; }
+-        opening(Quickshell.screens.find(s => s.name === Hyprland.focusedMonitor?.name) ?? Quickshell.screens[0]);
++        opening(Quickshell.screens[0]);
+     }
+ 
+     readonly property var ids: Theme.state.deck.filter(id => Theme.decks.includes(id))
+@@ -63,7 +62,7 @@ Scope {
+                 id: backdrop
+                 onReady: {
+                     if (root.pending !== win.modelData) return;
+-                    if (win.hoverRequest) checkSuper.running = true;
++                    if (win.hoverRequest && !deckHover.hovered) root.pending = null;
+                     else win.reveal();
+                 }
+             }
+@@ -71,18 +70,6 @@ Scope {
+                 root.pending = null;
+                 root.on = modelData;
+             }
+-            // The hover strip has no keyboard focus. Ask the compositor before opening it.
+-            Process {
+-                id: checkSuper
+-                command: ["hyprctl", "repl", 'return hl.is_key_down("Super_L") or hl.is_key_down("Super_R")']
+-                stdout: StdioCollector {
+-                    onStreamFinished: {
+-                        if (root.pending !== win.modelData || !win.hoverRequest) return;
+-                        if (text.trim() === "false" && deckHover.hovered && Theme.state.deckHover && Theme.canHover()) win.reveal();
+-                        else root.pending = null;
+-                    }
+-                }
+-            }
+             Connections { target: root; function onOpening(targetScreen) { if (targetScreen === win.modelData) win.showMenu(false); } }
+ 
+             screen: modelData
+diff --git a/config/quickshell/glyph/launcher/Launcher.qml b/config/quickshell/glyph/launcher/Launcher.qml
+index d25a3a8..ade2072 100644
+--- a/config/quickshell/glyph/launcher/Launcher.qml
++++ b/config/quickshell/glyph/launcher/Launcher.qml
+@@ -1,6 +1,5 @@
+ import QtQuick
+ import Quickshell
+-import Quickshell.Hyprland
+ import Quickshell.Io
+ import Quickshell.Wayland
+ import qs
+@@ -45,13 +44,8 @@ PanelWindow {
+         target: DesktopEntries.applications
+         function onValuesChanged() { appsT.restart(); }
+     }
+-    // windows -- only while the windows mode is open: otherwise any title change would rebuild the list
+-    readonly property var wins: !visible || mode !== 2 ? [] : Hyprland.toplevels.values.map(t => {
+-        const cls = t.lastIpcObject?.class ?? "";
+-        const icon = DesktopEntries.heuristicLookup(cls)?.icon;
+-        return { name: t.title, src: icon ? Quickshell.iconPath(icon, true) : "", glyph: glyph(cls), extra: cls.toLowerCase(),
+-                 run: () => Hyprland.dispatch(`hl.dsp.focus({ window = "address:${t.address}" })`) };
+-    })
++    // Window listing/focus is deferred until the compositor-specific launcher port.
++    readonly property var wins: []
+ 
+     // subsequence: word start and consecutive -- higher. hl -- indexes of matched letters
+     function match(s, q) {
+diff --git a/config/quickshell/glyph/power/Power.qml b/config/quickshell/glyph/power/Power.qml
+index 91bb91e..3dbc437 100644
+--- a/config/quickshell/glyph/power/Power.qml
++++ b/config/quickshell/glyph/power/Power.qml
+@@ -1,6 +1,5 @@
+ import QtQuick
+ import Quickshell
+-import Quickshell.Hyprland
+ import Quickshell.Wayland
+ import qs
+ import qs.components
+@@ -13,11 +12,11 @@ PanelWindow {
+ 
+     property int sel: 2
+     readonly property var items: [
+-        ["LOCK", () => Quickshell.execDetached([Quickshell.env("HOME") + "/.config/quickshell/rice/rice", "lock"])],
++        ["LOCK", () => Quickshell.execDetached(["swaylock", "-f"])],
+         ["SLEEP", () => Quickshell.execDetached(["systemctl", "suspend"])],
+         ["SHUT DOWN", () => Quickshell.execDetached(["systemctl", "poweroff"])],
+         ["REBOOT", () => Quickshell.execDetached(["systemctl", "reboot"])],
+-        ["LOG OUT", () => Hyprland.dispatch("hl.dsp.exit()")]
++        ["LOG OUT", () => Quickshell.execDetached(["niri", "msg", "action", "quit"])]
+     ]
+ 
+     function open() {
+@@ -109,7 +108,7 @@ PanelWindow {
+                 }
+                 Lb {
+                     anchors.horizontalCenter: parent.horizontalCenter
+-                    readonly property int n: Hyprland.toplevels.values.length
++                    readonly property int n: ToplevelManager.toplevels.values.length
+                     text: `${n} window${n === 1 ? "" : "s"} open`
+                 }
+             }
+diff --git a/config/quickshell/glyph/prefs/Prefs.qml b/config/quickshell/glyph/prefs/Prefs.qml
+index 4ac1215..e4231ac 100644
+--- a/config/quickshell/glyph/prefs/Prefs.qml
++++ b/config/quickshell/glyph/prefs/Prefs.qml
+@@ -107,13 +107,7 @@ PanelWindow {
+     // name and label of the current shell -- from its rice.json (the same one the Rice app draws)
+     property var meta: ({})
+     FileView { path: Quickshell.shellPath("rice.json"); onLoaded: try { root.meta = JSON.parse(text()); } catch (e) {} }
+-    // "switch shell" -- only when there is something to choose from: other shells, folders with rice.json nearby (Demon's Shot...)
+-    property int shells: 1
+-    Process {
+-        running: root.visible
+-        command: [Quickshell.env("HOME") + "/.config/quickshell/rice/rice", "list"]
+-        stdout: StdioCollector { onStreamFinished: root.shells = text.trim().split("\n").length }
+-    }
++    // Shell switching is deferred; this panel never invokes the rice helper.
+ 
+     visible: root.shown
+     anchors { left: true; right: true; top: true; bottom: true }
+@@ -961,7 +955,7 @@ PanelWindow {
+         // Labels stretch along, past 60 -- never ----
+         Page {
+             k: 8
+-            caption: "idle · minutes without input · hypridle"
++            caption: "idle · inactive in Niri phase B1"
+ 
+             Item {
+                 id: line
+@@ -1036,15 +1030,6 @@ PanelWindow {
+             }
+             Row {
+                 spacing: 20
+-                Act {
+-                    visible: root.shells > 1
+-                    icon: "\u{F04E1}"
+-                    text: "switch shell"
+-                    onHit: {
+-                        root.close();
+-                        Quickshell.execDetached(["qs", "-c", "rice"]);
+-                    }
+-                }
+                 Act { icon: "\u{F0450}"; text: "reload"; onHit: Quickshell.reload(false) }
+                 Toggle { text: "do not disturb"; on: Theme.state.dnd; onFlip: Theme.state.dnd = !Theme.state.dnd }
+             }
+@@ -1163,7 +1148,7 @@ PanelWindow {
+     }
+ 
+     // idle label: leg to the scale, Doto number and name. Drag along the scale, left/right -- by a minute; past 60 -- never (0).
+-    // while dragging -- its own v, in rules.json and hypridle -- on release or after 400 ms of silence
++    // while dragging -- its own v, persisted to rules.json on release or after 400 ms of silence
+     component Mark: Item {
+         id: mk
+         property int row
+diff --git a/config/quickshell/glyph/quick/Quick.qml b/config/quickshell/glyph/quick/Quick.qml
+index 44da15a..a547560 100644
+--- a/config/quickshell/glyph/quick/Quick.qml
++++ b/config/quickshell/glyph/quick/Quick.qml
+@@ -1,6 +1,5 @@
+ import QtQuick
+ import Quickshell
+-import Quickshell.Hyprland
+ import Quickshell.Bluetooth
+ import Quickshell.Networking
+ import Quickshell.Services.Notifications
+@@ -23,7 +22,7 @@ PanelWindow {
+     property bool peeked: false
+     property bool pendingOpen: false
+     function showMenu(hover, targetScreen) {
+-        screen = targetScreen ?? Quickshell.screens.find(s => s.name === Hyprland.focusedMonitor?.name) ?? Quickshell.screens[0];
++        screen = targetScreen ?? Quickshell.screens[0];
+         peeked = hover;
+         pendingOpen = true;
+         const sc = screen ?? Quickshell.screens[0];
+diff --git a/config/quickshell/glyph/settings/AppTheme.qml b/config/quickshell/glyph/settings/AppTheme.qml
+index 4377094..e592350 100644
+--- a/config/quickshell/glyph/settings/AppTheme.qml
++++ b/config/quickshell/glyph/settings/AppTheme.qml
+@@ -1,34 +1,7 @@
+ pragma Singleton
+ import QtQuick
+ import Quickshell
+-import Quickshell.Io
+ 
+ Scope {
+-    id: root
+-    property string pending: ""
+-    property string lastApplied: ""
+-    function apply(palette) {
+-        pending = JSON.stringify(palette);
+-        settle.restart();
+-    }
+-    Timer {
+-        id: settle
+-        interval: 120
+-        onTriggered: {
+-            if (worker.input || root.pending === root.lastApplied) return;
+-            worker.input = root.pending;
+-            worker.exec(["python3", Quickshell.shellPath("settings/app-theme.py"), worker.input]);
+-        }
+-    }
+-    Process {
+-        id: worker
+-        property string input
+-        stderr: StdioCollector { onStreamFinished: if (text.trim()) console.warn("Application palette:", text.trim()) }
+-        onExited: (exitCode, exitStatus) => {
+-            const completed = input;
+-            root.lastApplied = exitCode === 0 ? completed : "";
+-            input = "";
+-            if (root.pending !== completed) settle.restart();
+-        }
+-    }
++    function apply(palette) {}
+ }
+diff --git a/config/quickshell/glyph/settings/Rules.qml b/config/quickshell/glyph/settings/Rules.qml
+index ee077dd..bd6f9a3 100644
+--- a/config/quickshell/glyph/settings/Rules.qml
++++ b/config/quickshell/glyph/settings/Rules.qml
+@@ -5,10 +5,7 @@ import Quickshell
+ import Quickshell.Io
+ import Quickshell.Services.UPower
+ 
+-// house rules: ~/.config/demonshot/rules.json -- the single source of truth for settings.
+-// Editing from Settings writes the file (writeAdapter) and calls the needed apply itself. glyph never calls applyAll:
+-// Theme.apply is the one writer of its decoration (windows() would reset glyph's rounding to rules.json's 0).
+-// The lock (lock.qml) reads Theme -> Rules too, but applies nothing.
++// Glyph settings remain persisted in ~/.config/demonshot/rules.json; external theme/compositor writes are disabled.
+ Singleton {
+     id: root
+ 
+@@ -60,8 +57,8 @@ Singleton {
+             property bool game: false    // game mode, like caelestia: no animations, blur, shadows, gaps or rounding, tearing (Theme.apply)
+             // Colors
+             property int palette: 0
+-            property bool paintHypr: true
+-            property bool paintKitty: true
++            property bool paintHypr: false
++            property bool paintKitty: false
+             // Input -- as in hyprland/input.lua
+             property int kbSwitch: 0      // index in switches
+             property int repeatDelay: 250
+@@ -86,61 +83,20 @@ Singleton {
+         }
+     }
+ 
+-    // kitty: include file with palette colors (kitty.conf includes it), SIGUSR1 -- reload the config
+-    FileView { id: kitty; path: root.dir + "/kitty.conf"; printErrors: false }
+-
+-    function hypr(lua) { Quickshell.execDetached(["hyprctl", "eval", lua]); }
+-
+-    // the monitor is not hardcoded, as in caelestia: from hyprctl monitors -- the built-in one (eDP), if none -- the first; native mode -- the
+-    // largest of its modes, refresh rates -- those of the native one. ponytail: settings for one screen, the rest -- a line each in hyprland.lua
++    // Niri display configuration is left to the compositor; these values remain for the existing settings UI.
+     property var mon: ({ name: "", w: 0, h: 0, scale: 1, rates: [] })
+-    property bool monWanted: false // monitor() was called before the hyprctl reply arrived
+-    Process {
+-        id: monProc
+-        running: true
+-        command: ["hyprctl", "monitors", "-j"]
+-        stdout: StdioCollector {
+-            onStreamFinished: {
+-                const all = JSON.parse(text), m = all.find(x => x.name.startsWith("eDP")) ?? all[0];
+-                if (!m) return;
+-                const modes = m.availableModes.map(s => /(\d+)x(\d+)@([\d.]+)/.exec(s)).filter(Boolean).map(r => [+r[1], +r[2], Math.round(+r[3])]);
+-                const [w, h] = modes.reduce((a, b) => b[0] * b[1] > a[0] * a[1] ? b : a, [m.width, m.height]);
+-                const rates = [...new Set(modes.filter(r => r[0] === w && r[1] === h).map(r => r[2]))].sort((a, b) => a - b);
+-                root.mon = { name: m.name, w, h, scale: m.scale, rates: rates.length ? rates : [Math.round(m.refreshRate)] };
+-                if (root.monWanted) root.monitor();
+-            }
+-        }
+-    }
+-    // auto -- hypr chooses the scale; which one it got, we learn by re-reading the monitors
+-    Timer { id: monReread; interval: 500; onTriggered: monProc.running = true }
+-    function monitor() {
+-        if (!mon.name) { monWanted = true; return; }
+-        monWanted = false;
+-        hypr(`hl.monitor({ output = "${mon.name}", mode = "${mon.w}x${mon.h}@${hz}", position = "auto", scale = ${store.monScale || '"auto"'} })`);
+-        monReread.restart();
+-    }
+     readonly property var rates: mon.rates.length ? mon.rates : [60, 120]
+     readonly property int refreshHz: rates.reduce((a, b) => Math.abs(b - store.refresh) < Math.abs(a - store.refresh) ? b : a)
+-    readonly property real scale: store.monScale || mon.scale || 1 // what is actually set, including with auto
++    readonly property real scale: store.monScale || mon.scale || 1
+     readonly property var scales: ["auto", "1", "1.25", "1.5", "2"]
+     readonly property int scaleIdx: store.monScale ? scales.indexOf(String(store.monScale)) : 0
+-    function setScale(i) { store.monScale = i ? +scales[i] : 0; monitor(); }
+-    function windows() {
+-        const s = store;
+-        hypr(`hl.config({ general = { gaps_in = ${s.gapsIn}, gaps_out = ${s.gapsOut}, border_size = ${s.border} }, `
+-           + `decoration = { rounding = ${s.rounding}, blur = { enabled = ${blurOn} }, shadow = { enabled = ${shadowOn} } } })`);
+-    }
+-    // ponytail: on/off only; slam/snap -- override the curves from animations.lua
+-    function motion() { hypr(`hl.config({ animations = { enabled = ${moving} } })`); }
++    function monitor() {}
++    function setScale(i) { store.monScale = i ? +scales[i] : 0; }
++    function windows() {}
++    function motion() {}
+     readonly property var switches: [["alt+shift", "grp:alt_shift_toggle"], ["caps", "grp:caps_toggle"], ["ctrl+shift", "grp:ctrl_shift_toggle"]]
+-    function input() {
+-        const s = store;
+-        hypr(`hl.config({ input = { kb_options = "${switches[s.kbSwitch]?.[1] ?? switches[0][1]}", repeat_delay = ${s.repeatDelay}, repeat_rate = ${s.repeatRate}, `
+-           + `sensitivity = ${s.sens / 100}, accel_profile = "${s.flat ? "flat" : "adaptive"}", touchpad = { natural_scroll = ${s.natural}, `
+-           + `tap_to_click = ${s.tap}, disable_while_typing = ${s.typingOff}, scroll_factor = ${s.scroll / 100} } } })`);
+-    }
+-    // hibernation is not available everywhere (needs swap for resume, zram does not count) -- we ask logind. No -- regular sleep, the items
+-    // of hibernation are hidden. The reply arrived after idle() -- rewrite the config (the lock does not call idle(), so it is unaffected)
++    function input() {}
++    // Hibernation availability is still read for the existing power settings UI.
+     property bool canHibernate: false
+     property bool idleDone: false
+     readonly property bool hibernateOn: store.hibernate && canHibernate
+@@ -150,44 +106,10 @@ Singleton {
+         command: ["busctl", "call", "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "CanSuspendThenHibernate"]
+         stdout: StdioCollector { onStreamFinished: root.canHibernate = text.includes('"yes"') }
+     }
+-    // hypridle does not re-read the config on the fly: we write our own and restart it. Same text and hypridle alive -- leave it,
+-    // so a shell restart does not reset the idle counter
+-    function idle() {
+-        idleDone = true;
+-        const s = store, dpms = a => `hyprctl eval 'hl.dispatch(hl.dsp.dpms({action = "${a}"}))'`;
+-        const at = (min, on, back) => min ? `\nlistener {\n    timeout = ${min * 60}\n    on-timeout = ${on}${back ? `\n    on-resume = ${back}` : ""}\n}\n` : "";
+-        const conf = "# demonshot: written by Rules.idle() from rules.json, do not edit by hand\n"
+-            + "general {\n    lock_cmd = ~/.config/quickshell/rice/rice lock\n"
+-            + `    before_sleep_cmd = loginctl lock-session\n    after_sleep_cmd = ${dpms("on")}\n}\n`
+-            + at(s.lockAfter, "loginctl lock-session") + at(s.dpmsAfter, dpms("off"), dpms("on"))
+-            + at(s.sleepAfter, hibernateOn ? "systemctl suspend-then-hibernate" : "systemctl suspend");
+-        Quickshell.execDetached(["sh", "-c", 'f="$1/hypridle.conf"; printf %s "$2" | cmp -s - "$f" && pgrep -x hypridle >/dev/null && exit; '
+-                                       + 'printf %s "$2" > "$f"; pkill -x hypridle; exec hypridle -c "$f"', "sh", dir, conf]);
+-    }
++    function idle() { idleDone = true; }
+     function brightness() { Quickshell.execDetached(["brightnessctl", "-q", "set", store.brightness + "%"]); }
+-    function night() {
+-        Quickshell.execDetached(["sh", "-c", store.night ? `pkill -x hyprsunset; exec hyprsunset -t ${store.warmth}` : "pkill -x hyprsunset"]);
+-    }
+-
+-    // palette: Theme repaints itself (bindings on pal), here -- what lives outside the shell
+-    function paint() {
+-        const c = pal.c;
+-        if (store.paintHypr) {
+-            const h = c.map(x => x.slice(1));
+-            hypr(`hl.config({ general = { col = { active_border = { colors = { "rgb(${h[5]})", "rgb(${h[4]})", "rgb(${h[5]})" }, angle = 135 }, `
+-               + `inactive_border = "rgb(${h[2]})" } }, decoration = { shadow = { color = "rgba(${h[5]}20)" } } })`);
+-        }
+-        if (store.paintKitty) {
+-            kitty.setText([
+-                ["foreground", c[7]], ["background", c[1]], ["cursor", c[7]], ["cursor_text_color", c[1]],
+-                ["selection_foreground", c[7]], ["selection_background", c[3]], ["url_color", c[4]],
+-                ["active_border_color", c[5]], ["inactive_border_color", c[2]],
+-                ["active_tab_foreground", c[7]], ["active_tab_background", c[5]],
+-                ["inactive_tab_foreground", c[6]], ["inactive_tab_background", c[1]], ["tab_bar_background", c[0]]
+-            ].map(([k, v]) => `${k} ${v}`).join("\n") + "\n");
+-            Quickshell.execDetached(["pkill", "-USR1", "-x", "kitty"]);
+-        }
+-    }
++    function night() {}
++    function paint() {}
+ 
+     // power modes, like caelestia: power-profiles-daemon profile. ultra on top -- 60 Hz, no animations, blur or shadows,
+     // on top of your settings without touching them: exit -- they return. 0 ultra . 1 saver . 2 balanced . 3 performance.
+@@ -215,8 +137,5 @@ Singleton {
+     readonly property bool blurOn: store.blur && !store.ultra && !store.game
+     readonly property bool shadowOn: store.shadow && !store.ultra && !store.game
+ 
+-    // shell startup: everything except brightness (it is changed by the keys and OSD, we must not overwrite it on every launch)
+-    function applyAll() {
+-        monitor(); windows(); motion(); night(); paint(); input(); idle();
+-    }
++    function applyAll() {}
+ }
+diff --git a/config/quickshell/glyph/settings/app-theme.py b/config/quickshell/glyph/settings/app-theme.py
+index 6485b36..ba90cea 100644
+--- a/config/quickshell/glyph/settings/app-theme.py
++++ b/config/quickshell/glyph/settings/app-theme.py
+@@ -1,154 +1,2 @@
+ #!/usr/bin/env python3
+-"""Render application palettes outside the checkout and update active theme links."""
+-import json
+-import os
+-from pathlib import Path
+-import re
+-import shutil
+-import subprocess
+-import sys
+-import tempfile
+-
+-
+-def write_changed(path, text):
+-    path.parent.mkdir(parents=True, exist_ok=True)
+-    if path.exists() and path.read_text() == text:
+-        return False
+-    with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, delete=False) as f:
+-        f.write(text)
+-        temporary = f.name
+-    os.replace(temporary, path)
+-    return True
+-
+-
+-def css_for(p, template, gtk4=False):
+-    bg, panel, tile, line, muted, secondary, fg, ink = p['colors']
+-    accent = p['accent']
+-    def translucent(c, opacity):
+-        r, g, b = (int(c[i:i+2], 16) for i in (1, 3, 5))
+-        return f'rgba({r}, {g}, {b}, {opacity})'
+-    window = translucent(bg, .88) if p['glass'] else bg
+-    header = translucent(panel, .94) if p['glass'] else bg
+-    names = {
+-        'accent_color': accent, 'accent_bg_color': accent, 'accent_fg_color': ink,
+-        'destructive_color': '#D71921', 'destructive_bg_color': '#D71921', 'destructive_fg_color': '#FFFFFF',
+-        'success_color': '#75C79B' if not p['light'] else '#287A4A',
+-        'warning_color': '#EDC675' if not p['light'] else '#8D610D',
+-        'window_bg_color': window, 'window_fg_color': fg,
+-        'view_bg_color': panel, 'view_fg_color': fg,
+-        'headerbar_bg_color': header, 'headerbar_fg_color': fg,
+-        'headerbar_border_color': line, 'headerbar_backdrop_color': header,
+-        'popover_bg_color': panel, 'popover_fg_color': fg,
+-        'dialog_bg_color': panel, 'dialog_fg_color': fg,
+-        'card_bg_color': tile, 'card_fg_color': fg,
+-        'sidebar_bg_color': window, 'sidebar_fg_color': fg,
+-        'sidebar_border_color': line, 'sidebar_backdrop_color': window,
+-        'borders': line,
+-        'theme_bg_color': window, 'theme_fg_color': fg,
+-        'theme_base_color': panel, 'theme_text_color': fg,
+-        'theme_selected_bg_color': accent, 'theme_selected_fg_color': ink,
+-        'insensitive_fg_color': muted, 'theme_unfocused_fg_color': secondary,
+-    }
+-    css = '/* Generated by Glyph: change the palette in Settings > Look. */\n'
+-    css += '\n'.join(f'@define-color {key} {value};' for key, value in names.items()) + '\n\n'
+-    if gtk4:
+-        roles = ['accent_color','accent_bg_color','accent_fg_color','destructive_color','destructive_bg_color','destructive_fg_color','success_color','warning_color','window_bg_color','window_fg_color','view_bg_color','view_fg_color','headerbar_bg_color','headerbar_fg_color','headerbar_border_color','headerbar_backdrop_color','popover_bg_color','popover_fg_color','dialog_bg_color','dialog_fg_color','card_bg_color','card_fg_color','sidebar_bg_color','sidebar_fg_color','sidebar_border_color','sidebar_backdrop_color']
+-        css += ':root {\n' + '\n'.join(f'  --{key.replace("_", "-")}: @{key};' for key in roles) + '\n}\n\n'
+-    styles = template[template.index('window, popover, menu'):]
+-    mapping = {'#000000':'@accent_fg_color', '#F2F2F2':'@accent_bg_color', '#0E0E0E':'@view_bg_color', '#1A1A1A':'@card_bg_color', '#2A2A2A':'@borders', '#4A4A4A':'@insensitive_fg_color', '#8C8C8C':'@theme_unfocused_fg_color'}
+-    styles = re.sub(r'#[0-9a-fA-F]{6}', lambda m: mapping.get(m[0].upper(), m[0]), styles)
+-    css += styles
+-    css += '\nwindow.background, window.csd { background-color: @window_bg_color; color: @window_fg_color; }\n'
+-    return css
+-
+-
+-def qt_for(p):
+-    bg, panel, tile, line, muted, secondary, fg, ink = p['colors']
+-    accent = p['accent']
+-    sections = []
+-    for name, base in [('Button',tile), ('Complementary',panel), ('Header',bg), ('Selection',accent), ('Tooltip',panel), ('View',panel), ('Window',bg)]:
+-        selected = name == 'Selection'
+-        values = {
+-            'BackgroundAlternate': base if selected else tile,
+-            'BackgroundNormal': base,
+-            'DecorationFocus': accent, 'DecorationHover': secondary,
+-            'ForegroundActive': ink if selected else fg,
+-            'ForegroundInactive': ink if selected else secondary,
+-            'ForegroundLink': ink if selected else accent,
+-            'ForegroundNegative': '#D71921', 'ForegroundNeutral': '#D9A441',
+-            'ForegroundNormal': ink if selected else fg,
+-            'ForegroundPositive': '#57A77A', 'ForegroundVisited': '#AF7ECC',
+-        }
+-        for suffix in ['', '[Inactive]']:
+-            sections.append(f'[Colors:{name}]{suffix}\n' + '\n'.join(f'{k}={v}' for k,v in values.items()))
+-    sections += [f'[General]\nColorScheme=Glyph-{p["id"]}\nName=Glyph {p["id"]}\nshadeSortColumn=true', '[KDE]\ncontrast=4', f'[WM]\nactiveBackground={bg}\nactiveBlend={accent}\nactiveForeground={fg}\ninactiveBackground={panel}\ninactiveBlend={secondary}\ninactiveForeground={secondary}']
+-    return '# Generated by Glyph.\n' + '\n\n'.join(sections) + '\n'
+-
+-
+-def attach(path, generated):
+-    path.parent.mkdir(parents=True, exist_ok=True)
+-    if path.is_symlink():
+-        if path.resolve() == generated.resolve():
+-            return
+-        temporary = path.with_name(path.name + '.glyph-link')
+-        temporary.unlink(missing_ok=True)
+-        temporary.symlink_to(generated)
+-        os.replace(temporary, path)
+-    elif not path.exists():
+-        path.symlink_to(generated)
+-    elif path.suffix == '.css':
+-        # Retain a user's real CSS file, including their overrides.
+-        text = re.sub(r'/\* glyph application palette \*/\n@import url\([^\n]+\);\n', '', path.read_text())
+-        write_changed(path, f'/* glyph application palette */\n@import url("{generated.as_uri()}");\n' + text)
+-
+-
+-def setting(path, key, value):
+-    text = path.read_text() if path.exists() else '[Settings]\n'
+-    pattern = rf'(?m)^{re.escape(key)}\s*=.*$'
+-    if re.search(pattern, text):
+-        text = re.sub(pattern, f'{key}={value}', text)
+-    else:
+-        text = text.rstrip() + f'\n{key}={value}\n'
+-    write_changed(path, text)
+-
+-
+-def run(*args):
+-    return subprocess.run(args, capture_output=True, text=True, timeout=3)
+-
+-
+-def apply(p):
+-    home = Path.home()
+-    config = Path(os.environ.get('XDG_CONFIG_HOME', home / '.config'))
+-    state = Path(os.environ.get('XDG_STATE_HOME', home / '.local/state')) / 'rice/glyph/apps'
+-    root = Path(__file__).resolve().parents[1]
+-    changed = False
+-    for version in (3, 4):
+-        template = (root / f'term/gtk-{version}.0/gtk.css').read_text()
+-        target = state / f'gtk-{version}.css'
+-        changed |= write_changed(target, css_for(p, template, version == 4))
+-        attach(config / f'gtk-{version}.0/gtk.css', target)
+-    qt = state / 'qtengine.colors'
+-    changed |= write_changed(qt, qt_for(p))
+-    attach(config / 'qtengine.colors', qt)
+-    if shutil.which('gsettings'):
+-        current = run('gsettings', 'get', 'org.gnome.desktop.interface', 'gtk-theme').stdout.strip().strip("'")
+-        base = ('adw-gtk3' if p['light'] else 'adw-gtk3-dark') if current.startswith('adw-gtk3') else current
+-        for version in (3,4):
+-            ini = config / f'gtk-{version}.0/settings.ini'
+-            setting(ini, 'gtk-application-prefer-dark-theme', '0' if p['light'] else '1')
+-            if base:
+-                setting(ini, 'gtk-theme-name', base)
+-        run('gsettings', 'set', 'org.gnome.desktop.interface', 'color-scheme', 'prefer-light' if p['light'] else 'prefer-dark')
+-        if changed and base:
+-            # GTK3 doesn't watch user CSS, so use the same reload mechanism as rice.
+-            run('gsettings', 'set', 'org.gnome.desktop.interface', 'gtk-theme', 'Adwaita' if base != 'Adwaita' else 'Adwaita-dark')
+-            run('gsettings', 'set', 'org.gnome.desktop.interface', 'gtk-theme', base)
+-    return state
+-
+-
+-if __name__ == '__main__':
+-    palette = json.loads(sys.argv[1])
+-    assert len(palette['colors']) == 8
+-    assert all(re.fullmatch(r'#[0-9a-fA-F]{6}', c) for c in palette['colors'])
+-    assert re.fullmatch(r'#[0-9a-fA-F]{6}', palette['accent'])
+-    print(apply(palette))
++"""Application palette writes are disabled during the Niri migration."""
+diff --git a/config/quickshell/glyph/shot/Shot.qml b/config/quickshell/glyph/shot/Shot.qml
+index 1c73877..af9ad01 100644
+--- a/config/quickshell/glyph/shot/Shot.qml
++++ b/config/quickshell/glyph/shot/Shot.qml
+@@ -1,7 +1,6 @@
+ import QtQuick
+ import QtQuick.Effects
+ import Quickshell
+-import Quickshell.Hyprland
+ import Quickshell.Io
+ import Quickshell.Wayland
+ import qs
+@@ -43,9 +42,7 @@ Scope {
+         if (aim.visible || freeze.running || take.running) return;
+         fx.stop();
+         fired.visible = false;
+-        const mon = Hyprland.focusedMonitor;
+-        scr = Quickshell.screens.find(s => s.name === mon?.name) ?? Quickshell.screens[0];
+-        Hyprland.refreshToplevels();
++        scr = Quickshell.screens[0];
+         if (!scr) return;
+         freeze.exec(["sh", "-c", `f=$(mktemp "$1/glyph-frozen-XXXXXXXX.ppm") || exit 1
+             if grim -t ppm -o "$2" "$f"; then
+@@ -105,12 +102,7 @@ Scope {
+                 root.mode = 0;
+                 root.delay = 0;
+                 root.drag = Qt.rect(0, 0, 0, 0);
+-                const s = Theme.s;
+-                root.wins = Hyprland.toplevels.values
+-                    .filter(t => t.workspace?.id === Hyprland.focusedMonitor?.activeWorkspace?.id && t.lastIpcObject?.size)
+-                    .sort((a, b) => (b.lastIpcObject.floating ?? false) - (a.lastIpcObject.floating ?? false)) // floating on top
+-                    .map(t => ({ x: (t.lastIpcObject.at[0] - root.scr.x) / s, y: (t.lastIpcObject.at[1] - root.scr.y) / s,
+-                                 w: t.lastIpcObject.size[0] / s, h: t.lastIpcObject.size[1] / s }));
++                root.wins = []; // window picking depends on compositor data and is deferred to the Niri port
+                 aim.snap = false;
+                 aim.shown = true;
+                 stage.forceActiveFocus();
+-- 
+2.98.0
+

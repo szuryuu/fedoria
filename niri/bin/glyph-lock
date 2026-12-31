@@ -1,0 +1,6 @@
+#!/bin/sh
+exec 9>"$XDG_RUNTIME_DIR/glyph-lock.lock"
+flock -n 9 || exit 0
+niri msg action switch-layout 0
+GLYPH_LOCK_READONLY=1 qs -p "$HOME/.local/share/glyph/config/quickshell/glyph/lock.qml" 9>&- \
+    >"$XDG_RUNTIME_DIR/glyph-lock.log" 2>&1 || exec swaylock 9>&-

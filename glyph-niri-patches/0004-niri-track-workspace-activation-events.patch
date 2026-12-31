@@ -1,0 +1,32 @@
+From bbeff7915b4e25255e617664b0a2a198fe686d0f Mon Sep 17 00:00:00 2001
+From: szuryuu <ilhamdzaky2007@gmail.com>
+Date: Thu, 31 Dec 2026 08:02:49 +0700
+Subject: [PATCH 4/9] niri: track workspace activation events
+
+---
+ config/quickshell/glyph/services/Niri.qml | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/config/quickshell/glyph/services/Niri.qml b/config/quickshell/glyph/services/Niri.qml
+index 0e6fa8e..4fccfa6 100644
+--- a/config/quickshell/glyph/services/Niri.qml
++++ b/config/quickshell/glyph/services/Niri.qml
+@@ -23,6 +23,15 @@ Singleton {
+             return;
+         }
+ 
++        const activated = event.WorkspaceActivated;
++        if (activated) {
++            const workspace = workspaces.find(w => w.id === activated.id);
++            if (workspace) workspaces = workspaces.map(w => Object.assign({}, w,
++                w.output === workspace.output ? { is_active: w.id === activated.id } : {},
++                activated.focused ? { is_focused: w.id === activated.id } : {}));
++            return;
++        }
++
+         const activeWindow = event.WorkspaceActiveWindowChanged;
+         if (activeWindow) {
+             workspaces = workspaces.map(w => w.id === activeWindow.workspace_id
+-- 
+2.98.0
+
