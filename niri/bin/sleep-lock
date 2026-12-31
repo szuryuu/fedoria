@@ -1,3 +1,2 @@
 #!/bin/sh
-niri msg action switch-layout 0
-exec swaylock -f
+exec "$HOME/.config/niri/bin/glyph-lock"

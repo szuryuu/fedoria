@@ -19,7 +19,7 @@ for config in "${configs[@]}"; do
       --exclude=socket --exclude=log --exclude=mpd.db --exclude=mpdstate \
       "$HOME/.config/$config/" "$config/"
   elif [[ $config == niri ]]; then
-    rsync -a --delete --exclude=rescue "$HOME/.config/$config/" "$config/"
+    rsync -a --delete --exclude=rescue --exclude=systemd "$HOME/.config/$config/" "$config/"
   else
     rsync -a --delete "$HOME/.config/$config/" "$config/"
   fi

@@ -42,7 +42,6 @@ environment {
 }
 
 spawn-sh-at-startup "pkill -x dunst 2>/dev/null || true; exec qs -p /home/sz/.local/share/glyph/config/quickshell/glyph/shell.qml"
-spawn-sh-at-startup "exec swayidle -w before-sleep ~/.config/niri/bin/sleep-lock"
 spawn-at-startup "lxpolkit"
 spawn-at-startup "mpd"
 spawn-at-startup "wl-paste" "--type" "text" "--watch" "cliphist" "store"

@@ -47,6 +47,19 @@ Run `./check-secrets.sh` to scan tracked and untracked repository files, or `./c
 git config core.hooksPath .githooks
 ```
 
+## Niri sleep lock
+
+The Niri user service launches `sleep-lock`, which uses Glyph's lock UI and keeps swaylock as a fallback. Install and start it from the repository root:
+
+```bash
+install -Dm644 niri/systemd/niri-sleep-lock.service ~/.config/systemd/user/niri-sleep-lock.service
+systemctl --user daemon-reload
+systemctl --user add-wants niri.service niri-sleep-lock.service
+systemctl --user start niri-sleep-lock.service
+```
+
+The Niri sync rule protects both `niri/rescue` and `niri/systemd/` from `rsync --delete`.
+
 ## Project Structure
 
 ```text
