@@ -37,6 +37,10 @@ layout {
 prefer-no-csd
 screenshot-path "~/Pictures/Screenshots/%Y-%m-%d_%H-%M-%S.png"
 
+environment {
+    KITTY_GLYPH "include ~/.config/niri/kitty-glyph.conf"
+}
+
 spawn-sh-at-startup "pkill -x dunst 2>/dev/null || true; exec qs -p /home/sz/.local/share/glyph/config/quickshell/glyph/shell.qml"
 spawn-sh-at-startup "exec swayidle -w before-sleep ~/.config/niri/bin/sleep-lock"
 spawn-at-startup "lxpolkit"

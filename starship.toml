@@ -1,0 +1,2 @@
+# home dir is huge and has no git repo; let the scan run longer instead of warning
+scan_timeout = 100

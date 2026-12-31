@@ -5,10 +5,15 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 
 configs=(
   bspwm cava clipcat dunst fastfetch gtk-3.0 gtk-4.0 kitty matugen
-  mpd mpv niri nvim qt6ct spicetify zed
+  mpd mpv niri nvim polybar rofi qt6ct spicetify yazi zed
 )
 
 for config in "${configs[@]}"; do
+  if [[ ! -d "$HOME/.config/$config" ]]; then
+    printf 'Skipping missing %s\n' "$config"
+    continue
+  fi
+
   if [[ $config == mpd ]]; then
     rsync -a --delete --delete-excluded \
       --exclude=socket --exclude=log --exclude=mpd.db --exclude=mpdstate \
@@ -21,4 +26,13 @@ for config in "${configs[@]}"; do
   printf 'Synced %s\n' "$config"
 done
 
-sed -i -E 's/("api-key"[[:space:]]*:[[:space:]]*)"[^"]*"/\1"API_KEY"/' zed/settings.json
+if [[ -f "$HOME/.config/starship.toml" ]]; then
+  rsync -a "$HOME/.config/starship.toml" starship.toml
+  printf 'Synced starship.toml\n'
+else
+  printf 'Skipping missing starship.toml\n'
+fi
+
+if [[ -f zed/settings.json ]]; then
+  sed -i -E 's/("api-key"[[:space:]]*:[[:space:]]*)"[^"]*"/\1"API_KEY"/' zed/settings.json
+fi
